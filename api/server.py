@@ -582,6 +582,70 @@ async def sniper_note(pid: int, req: Request):
     return {"ok": True}
 
 
+# ---- TRENCH JOURNAL (your wallets, public addresses only) ------------------------
+@app.get("/api/journal/wallets")
+def journal_wallets():
+    from core import journal
+    return {"wallets": journal.wallets()}
+
+
+@app.post("/api/journal/wallets")
+async def journal_add_wallet(req: Request):
+    if not _can_edit(req):
+        raise HTTPException(403, "wrong or missing admin password")
+    from core import journal
+    b = await req.json()
+    try:
+        w = journal.add_wallet(b.get("address", ""), b.get("label"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    import threading
+    threading.Thread(target=journal.run_once, daemon=True).start()
+    return w
+
+
+@app.delete("/api/journal/wallets/{address}")
+def journal_remove_wallet(address: str, req: Request):
+    if not _can_edit(req):
+        raise HTTPException(403, "wrong or missing admin password")
+    from core import journal
+    journal.remove_wallet(address)
+    return {"ok": True}
+
+
+@app.post("/api/journal/sync")
+def journal_sync(req: Request):
+    if not _can_edit(req):
+        raise HTTPException(403, "wrong or missing admin password")
+    from core import journal
+    import threading
+    if journal._busy.locked():
+        return {"started": False, "busy": True}
+    threading.Thread(target=journal.run_once, daemon=True).start()
+    return {"started": True}
+
+
+@app.get("/api/journal/trades")
+def journal_trades(status: str = "all", q: str = "", limit: int = 500):
+    from core import journal
+    return {"trades": journal.trades(status, q, min(limit, 5000)), "busy": journal._busy.locked()}
+
+
+@app.get("/api/journal/trades/{tid}")
+def journal_trade(tid: str):
+    from core import journal
+    t = journal.trade(tid)
+    if not t:
+        raise HTTPException(404, "no such trade")
+    return t
+
+
+@app.get("/api/journal/summary")
+def journal_summary():
+    from core import journal
+    return {**journal.summary(), "busy": journal._busy.locked()}
+
+
 @app.post("/api/sniper/reset")
 def sniper_reset(req: Request):
     if not _can_edit(req):

@@ -293,6 +293,18 @@ says "I hold this" when the sniper holds the coin. Notified in every view (toast
 your Discord webhook. Never posted automatically: POST ON X opens x.com/intent/post with the text. Views switch via
 `window.setView('scope'|'desk'|'lab')` (`window.VIEWS` registry).
 
+### ✎ JOURNAL (your own trades) — `core/journal.py`, `web/journal.js`, `/api/journal/*`, tests in `tests/test_journal.py`
+Read-only: wallets are PUBLIC addresses added in the tab (`j_wallets`); `looks_secret()` refuses anything shaped like a private
+key / seed phrase and the input is cleared. Worker (`start_worker`, every `journal.sync_every_s`): Helius enhanced txs ->
+`parse_tx()` (net balance changes, router-agnostic; SOL net of network fee + priority + Jito tips, fee/tip also stored; WSOL = SOL;
+USDC/USDT quotes converted at that hour's SOL price; token->token kept as `token_swap`, skipped) -> `j_swaps` -> `rebuild()` ->
+`group_trades()` (pure): one trade = one coin across ALL your wallets from first buy until holdings < `dust_pct` of peak; average
+cost; re-entry = new trade; own-wallet transfers ignored; airdrops free; transfers out leave at cost; sells with no buy -> `j_orphans`
+(never guessed). `enrich_due()`: entry/exit mcap (price x supply x SOL/USD at that hour, `sol_usd_at`), max mcap during the hold
+(GeckoTerminal candles), SOL balance before the first buy (RPC preBalances) -> size % of wallet. Unknown stays None.
+Phases 2-6 of the brief (context, AI review citing trade ids, write-first journal UI, thesis engine, real-time) build on `j_trades`.
+Run `python -m pytest tests -q` after touching parsing / grouping.
+
 ### STRATEGY (thesis panel)
 `core/playbook.py` -> `/api/playbook?tf=`: SPOT (hit rate + lift by narrative, socials, dev record, KOL buy, holder rewards),
 BUY (odds ladder: P(next level | reached level), speed to $100k, REAL vs FAKE), EXIT OR HOLD (share of peak runners keep by
@@ -365,3 +377,4 @@ Add a `<section class="panel p-cyan" id="x">` in web/index.html, a grid-area in 
 - Log with `core.events.log(AGENT, msg, level)`; it feeds THE TRACE and stdout.
 - Escape every external string in the frontend with `esc()` (coin names are attacker-controlled).
 - Quick check after changes: `python run.py scan --demo && python run.py thesis daily --demo`.
+- Journal math: `python -m pytest tests -q`.

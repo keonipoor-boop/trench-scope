@@ -943,3 +943,37 @@ body.desk-on { background: #060607; }
 .qz-top { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .qz-top button { background: #121213; border: 1px solid #2c2c2c; color: #d8d8d8; font: 10px "JetBrains Mono", monospace; padding: 2px 6px; cursor: pointer; border-radius: 2px; }
 .qz-top button i { font-style: normal; color: #7c7c7c; } .qz-top button:hover { border-color: #ff6b6b; }
+
+/* ---- ✎ JOURNAL: your own trades --------------------------------------------------------------------- */
+.jn-main { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 10px; padding: 10px 14px 24px; }
+@media (max-width: 900px) { .jn-main { grid-template-columns: 1fr; } }
+.jn-up { color: #7ee2a8 !important; } .jn-dn { color: #ff8fb1 !important; } .jn-warn { color: #f2e14c; font-style: normal; }
+.jn-w { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 7px 0; border-bottom: 1px solid #1d1d1d; font-size: 11px; }
+.jn-w b { color: #eee; margin-right: 8px; } .jn-w code { color: #8a8a8a; font-size: 10px; } .jn-w span { grid-column: 1; color: #8a8a8a; font-size: 10px; }
+.jn-w .jn-x { grid-row: 1 / 3; grid-column: 2; }
+.jn-x { background: none; border: 1px solid #2c2c2c; color: #9a9a9a; cursor: pointer; border-radius: 2px; padding: 2px 7px; font: inherit; }
+.jn-x:hover { border-color: #ff8fb1; color: #ff8fb1; }
+.jn-add { display: grid; grid-template-columns: 1fr 100px auto; gap: 6px; margin-top: 10px; }
+.jn-add input, #jn-q { background: #0d0d0e; border: 1px solid #2a2a2a; color: #e6e6e6; padding: 6px 8px; font: 11px "JetBrains Mono", monospace; border-radius: 2px; min-width: 0; }
+.jn-safe { margin-top: 8px; font: 10.5px Inter, sans-serif; color: #9a9a9a; } .jn-safe b { color: #f2e14c; font-weight: 600; }
+.jn-empty { color: #7c7c7c; font-size: 11px; padding: 12px 0; } .jn-note { margin-top: 8px; font: 10.5px Inter, sans-serif; color: #a5a5a5; border-left: 2px solid #a78bfa; padding-left: 8px; }
+.jn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.jn-c { background: #0f0f10; border: 1px solid #1e1e1e; padding: 6px 8px; border-radius: 2px; } .jn-c i { display: block; font-style: normal; font-size: 9px; color: #7c7c7c; letter-spacing: .08em; }
+.jn-c b { font-size: 13px; color: #e6e6e6; font-weight: 500; }
+.jn-spark { width: 100%; height: 56px; margin-top: 10px; display: block; } .jn-sub { font-size: 9.5px; color: #6f6f6f; margin-top: 2px; }
+.jn-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; } #jn-q { flex: 1; min-width: 140px; }
+.jn-list { max-height: 70vh; overflow: auto; }
+.jn-row { display: grid; grid-template-columns: 26px minmax(120px, 1.6fr) repeat(5, minmax(56px, 1fr)) 52px; gap: 8px; align-items: center; width: 100%;
+  background: none; border: 0; border-bottom: 1px solid #1a1a1a; padding: 6px 2px; color: #ddd; font: 11px "JetBrains Mono", monospace; text-align: left; cursor: pointer; }
+.jn-row:hover { background: #121213; } .jn-row img, .jn-row .ci { width: 24px; height: 24px; }
+.jn-coin b { display: block; color: #eee; } .jn-coin i, .jn-num i { display: block; font-style: normal; font-size: 9px; color: #6f6f6f; }
+.jn-tag { font-size: 9.5px; text-align: center; padding: 2px 0; border-radius: 2px; border: 1px solid; }
+.jn-win { color: #7ee2a8; border-color: #2f5a42; } .jn-loss { color: #ff8fb1; border-color: #5a2f3c; } .jn-open { color: #7dd3fc; border-color: #2a4a5a; }
+@media (max-width: 700px) { .jn-row { grid-template-columns: 26px 1fr 64px 64px 46px; } .jn-row .jn-num:nth-of-type(2), .jn-row .jn-num:nth-of-type(3), .jn-row .jn-num:nth-of-type(4) { display: none; } }
+.jn-dlg { background: #0b0b0c; color: #e6e6e6; border: 1px solid #2c2c2c; max-width: min(900px, 96vw); width: 100%; padding: 14px; }
+.jn-dlg::backdrop { background: #000a; }
+.jn-dh { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; margin-bottom: 10px; }
+.jn-dh h3 { margin: 0; font-size: 16px; } .jn-dh h3 span { color: #8a8a8a; font-weight: 400; font-size: 12px; } .jn-dh code { font-size: 10px; color: #8a8a8a; word-break: break-all; }
+.jn-tbl { width: 100%; border-collapse: collapse; font: 10.5px "JetBrains Mono", monospace; display: block; overflow-x: auto; }
+.jn-tbl th { text-align: left; color: #6f6f6f; font-weight: 400; padding: 4px 6px; border-bottom: 1px solid #222; }
+.jn-tbl td { padding: 4px 6px; border-bottom: 1px solid #161616; white-space: nowrap; } .jn-tbl a { color: #a78bfa; }

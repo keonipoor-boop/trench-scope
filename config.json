@@ -2,6 +2,7 @@
   "_comment": "All tunables live here. Put personal overrides in config.local.json (deep-merged on top).",
   "db_path": "data/trench.db",
   "demo_db_path": "data/trench_demo.db",
+  "journal": {"dust_pct": 1.0, "sync_every_s": 120, "forward_pages": 10, "backfill_pages_per_run": 100, "enrich_per_run": 25},
   "timezone_daily_hour": 8,
 
   "pipeline": {

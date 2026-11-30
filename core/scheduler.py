@@ -39,6 +39,8 @@ class Scheduler:
         devlab.start_worker()  # DEV LAB: narrative ideas + "would it have been right" checks
         from core import learning
         learning.start_worker()  # ALWAYS LEARNING: outcomes -> retrain (shadow) -> promote / roll back
+        from core import journal
+        journal.start_worker()  # TRENCH JOURNAL: your wallets -> trades -> PnL
         if not cfg.demo and cfg.get_path("sources.pumpportal.enabled", True):
             from sources import pumpportal  # live launch/migration feed runs between scans
             pumpportal.start(cfg.get_path("sources.pumpportal.url", "wss://pumpportal.fun/api/data"))

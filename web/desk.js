@@ -457,9 +457,9 @@ book = Paper(start=${s.start_balance_sol} SOL, fee=${s.fee_pct}%, slip=${s.slipp
   // one switch for the three views: SCOPE (dashboard) | SNIPER DESK | DEV LAB
   window.VIEWS = { desk: show };
   window.setView = (v) => {
-    const views = ["scope", "desk", "lab"]; if (!views.includes(v)) v = "scope";
+    const views = ["scope", "desk", "lab", "journal"]; if (!views.includes(v)) v = "scope";
     document.querySelector("main.grid").hidden = v !== "scope"; $(".tfbar").hidden = v !== "scope";
-    $("#desk").hidden = v !== "desk"; $("#lab").hidden = v !== "lab";
+    $("#desk").hidden = v !== "desk"; $("#lab").hidden = v !== "lab"; $("#journal").hidden = v !== "journal";
     document.querySelectorAll("#viewsw button").forEach(b => b.setAttribute("aria-selected", b.dataset.v === v));
     document.body.classList.toggle("desk-on", v !== "scope");
     try { localStorage.setItem("ts_view", v); } catch { /* private mode */ }
