@@ -47,7 +47,7 @@
         <div class="dk-col">
           <div class="dk-card"><div class="dk-h">WATCHLIST <i>fresh launches through your filters</i><em id="dk-wn"></em></div><div class="dk-fchips" id="dk-fchips"></div><div id="dk-watch"></div></div>
           <div class="dk-card"><div class="dk-h">OPEN POSITIONS <em id="dk-on"></em></div><div id="dk-pos"></div></div>
-          <div class="dk-card"><div class="dk-h">EQUITY <i>paper book, SOL</i><em id="dk-eq"></em></div><div id="dk-equity" class="dk-equity"></div></div>
+          <div class="dk-card"><div class="dk-h">EQUITY <i>paper book, SOL · PnL net of top-ups</i><em id="dk-eq"></em></div><div id="dk-equity" class="dk-equity"></div><div id="dk-refill" class="dk-refill"></div></div>
         </div>
         <div class="dk-col">
           <div class="dk-card dk-code"><div class="dk-tabs" id="dk-codetabs"></div><pre id="dk-code"></pre></div>
@@ -98,10 +98,12 @@
     ["tp1_x", "Take-profit 1 (x)", 0.1], ["tp1_sell_pct", "TP1 sells (%)", 5], ["tp2_x", "Take-profit 2 (x)", 0.1],
     ["trail_pct", "Trailing stop after TP1 (%)", 1], ["stop_loss_pct", "Stop-loss (%)", 1], ["max_hold_min", "Time stop (min)", 5],
     ["slippage_pct", "Slippage (%)", 0.5], ["fee_pct", "Terminal fee (%)", 0.1], ["priority_sol", "Priority fee (SOL)", 0.0005],
-    ["cooldown_min", "Re-entry cooldown (min)", 5]];
+    ["cooldown_min", "Re-entry cooldown (min)", 5], ["refill_below_sol", "Top up when equity under (SOL)", 0.5],
+    ["refill_to_sol", "Top up back to (SOL)", 0.5], ["refill_profit_trades", "Stop top-ups after a green cycle of (trades)", 1]];
   function openRules() {
     const s = (D.data || {}).settings || {};
     $("#dk-rgrid").innerHTML = RULES.map(([k, l, st]) => `<label class="set-key">${l}<input name="${k}" type="number" step="${st}" value="${s[k] ?? ""}"></label>`).join("") +
+      `<label class="set-key">Auto top-up<select name="auto_refill"><option value="1" ${s.auto_refill ? "selected" : ""}>on</option><option value="0" ${s.auto_refill ? "" : "selected"}>off</option></select></label>` +
       `<label class="set-key">Handoff terminal<select name="terminal">${["axiom", "gmgn", "dexscreener"].map(t => `<option ${s.terminal === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
     const fs = (D.data || {}).filters || { active: [], ignored: [] };
     $("#dk-fsum").innerHTML = `<div><b>Applied:</b> ${fs.active.map(esc).join(" · ") || "none"}</div>` +
@@ -118,7 +120,7 @@
     }
     const f = e.target, upd = {};
     RULES.forEach(([k]) => { if (f[k].value !== "") upd[k] = Number(f[k].value); });
-    upd.terminal = f.terminal.value;
+    upd.terminal = f.terminal.value; upd.auto_refill = f.auto_refill.value === "1";
     const ax = f.axiom.value.trim();
     if (ax) {
       let body;
@@ -156,6 +158,15 @@
     const eq = [s.start_balance_sol, ...d.pnl_series.map(p => s.start_balance_sol + p[1]), k.equity_sol];
     $("#dk-eq").innerHTML = `<b style="color:${k.pnl_sol >= 0 ? "#7ee2a8" : "#ff8fb1"}">${sol(k.pnl_sol)} SOL</b>`;
     $("#dk-equity").innerHTML = spark(eq, 300, 70, "#f2e14c") + `<div class="dk-eqv"><span>${f2(k.equity_sol)} SOL equity</span><span>${f2(k.balance_sol)} cash</span></div>`;
+    // top-ups + cycles: is each cycle better than the last?
+    const rf = d.refills || { cycles: [] };
+    const cyc = rf.cycles.slice(-6);
+    $("#dk-refill").innerHTML = `<div class="rf-h"><span>TOP-UPS <b>${rf.count}</b> · +${f2(rf.added_sol)} SOL added</span>
+        <span class="${rf.done ? "rf-done" : rf.auto ? "rf-on" : ""}">${rf.done ? "PROFITABLE · auto top-ups off" : rf.auto ? `auto: under ${rf.below} → ${rf.to} SOL until a ${rf.profit_trades}-trade cycle is green` : "auto top-ups off"}</span>
+        <button class="dk-btn" id="dk-topup">＋ TOP UP TO ${rf.to}</button></div>
+      ${cyc.length > 1 || (cyc[0] && cyc[0].trades) ? `<table class="rf-t"><tr><th>cycle</th><th>trades</th><th>win %</th><th>PnL</th><th>per trade</th></tr>${cyc.map(x => `<tr class="${x.current ? "rf-cur" : ""}"><td>#${x.cycle}${x.current ? " now" : ""}</td><td>${x.trades}</td><td>${x.win_rate ?? "—"}</td>
+        <td style="color:${x.realized_sol >= 0 ? "#7ee2a8" : "#ff8fb1"}">${sol(x.realized_sol)}</td><td>${x.per_trade_pct == null ? "—" : (x.per_trade_pct > 0 ? "+" : "") + x.per_trade_pct + "%"}</td></tr>`).join("")}</table>` : ""}`;
+    $("#dk-topup").onclick = async () => { if (confirm(`Top the paper book back up to ${rf.to} SOL? (paper money; trades and learning are kept)`) && await post("/api/sniper/topup")) poll(true); };
     // positions
     $("#dk-on").textContent = `${d.positions.length}/${s.max_open}`;
     $("#dk-pos").innerHTML = d.positions.map(p => `<div class="dk-row" data-mint="${esc(p.mint)}">${coinImg(p.image, p.symbol, false, p.mint)}

@@ -640,10 +640,26 @@ def journal_trade(tid: str):
     return t
 
 
+@app.get("/api/journal/pnl")
+def journal_pnl(period: str = "7d"):
+    from core import journal
+    return journal.pnl_chart(period)
+
+
 @app.get("/api/journal/summary")
 def journal_summary():
     from core import journal
     return {**journal.summary(), "busy": journal._busy.locked()}
+
+
+@app.post("/api/sniper/topup")
+def sniper_topup(req: Request, to: float | None = None):
+    """Paper money only: top the book back up to `to` SOL (default refill_to_sol)."""
+    if not _can_edit(req):
+        raise HTTPException(403, "wrong or missing admin password")
+    from core import sniper
+    ev = sniper.top_up("manual", to)
+    return {"ok": True, "event": ev}
 
 
 @app.post("/api/sniper/reset")

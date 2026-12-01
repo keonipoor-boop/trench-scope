@@ -182,6 +182,8 @@ def group_trades(swaps: list[dict], own: set, dust_pct: float = 1.0, sol_usd=Non
 
         for s in ss:
             side, tok = s["side"], s.get("tokens") or 0
+            s = dict(s)
+            s["pnl_sol"] = None
             if side in ("xfer_in", "xfer_out") and s.get("peer") in own:
                 continue  # between your own wallets
             if side == "token_swap":
@@ -214,6 +216,7 @@ def group_trades(swaps: list[dict], own: set, dust_pct: float = 1.0, sol_usd=Non
                 pnl = proceeds - basis
                 tr["returned_sol"] += proceeds
                 tr["realized_sol"] += pnl
+                s["pnl_sol"] = pnl
                 if sol_usd:
                     tr["realized_usd"] += pnl * (sol_usd(s["ts"]) or 0)
                 tr["sells"] += 1
@@ -233,7 +236,7 @@ def group_trades(swaps: list[dict], own: set, dust_pct: float = 1.0, sol_usd=Non
                 continue
             tr["wallets"].add(s["wallet"])
             tr["fees_sol"] += (s.get("fee_sol") or 0) + (s.get("tip_sol") or 0)
-            tr["swaps"].append({k: s.get(k) for k in ("wallet", "sig", "ts", "side", "tokens", "sol", "price_sol", "source", "fee_sol", "tip_sol", "quote")})
+            tr["swaps"].append({k: s.get(k) for k in ("wallet", "sig", "ts", "side", "tokens", "sol", "price_sol", "source", "fee_sol", "tip_sol", "quote", "pnl_sol")})
             tr["last_ts"] = s["ts"]
             if tr["peak_tokens"] and qty <= tr["peak_tokens"] * dust_pct / 100:
                 tr["dust_tokens"] = max(0.0, qty)
@@ -521,6 +524,7 @@ def trade(tid: str) -> dict | None:
 
 
 def summary() -> dict:
+    ensure_current()
     ts = trades(limit=100000)
     closed = [t for t in ts if t["status"] == "closed"]
     wins = [t for t in closed if t["win"]]
@@ -541,6 +545,50 @@ def summary() -> dict:
             "expectancy_sol": round(sum(t["realized_sol"] for t in closed) / len(closed), 4) if closed else None,
             "fees_sol": round(sum(t["fees_sol"] for t in ts), 4), "curve": curve,
             "orphans": {"count": orph["n"], "sol": round(orph["s"] or 0, 4)}, "wallets": wallets()}
+
+
+PERIODS = {"1d": (86400, 3600), "7d": (7 * 86400, 6 * 3600), "30d": (30 * 86400, 86400)}  # window, bar size
+
+
+TRADES_VERSION = 2  # bump when group_trades() output changes: stored trades are rebuilt once
+
+
+def ensure_current():
+    db = get_db()
+    ensure_tables()
+    if db.kv_get("journal_trades_version") != TRADES_VERSION:
+        rebuild()
+        db.kv_set("journal_trades_version", TRADES_VERSION)
+
+
+def pnl_chart(period: str = "7d", now: int | None = None, trade_list: list[dict] | None = None) -> dict:
+    """Realized PnL inside the window, counted when each SELL happened (a partial sell counts on its own day), as bars per
+    hour (1D) / 6h (7D) / day (30D) plus the running total. Open bags aren't counted: nothing is guessed."""
+    win, step = PERIODS.get(period, PERIODS["7d"])
+    now = int(now or time.time())
+    start = now - win
+    if trade_list is None:
+        ensure_current()
+    ts = trade_list if trade_list is not None else trades(limit=100000)
+    sells = sorted(((s["ts"], s["pnl_sol"], t) for t in ts for s in t["swaps"] if s.get("pnl_sol") is not None and s["ts"] >= start),
+                   key=lambda x: x[0])
+    first = start // step * step
+    bars = {b: 0.0 for b in range(first, now + 1, step)}
+    for t0, p, _ in sells:
+        bars[t0 // step * step] = bars.get(t0 // step * step, 0.0) + p
+    series, run = [], 0.0
+    for b in sorted(bars):
+        run += bars[b]
+        series.append({"ts": b, "pnl": round(bars[b], 4), "cum": round(run, 4)})
+    closed = [t for t in ts if t["status"] == "closed" and (t.get("closed_ts") or 0) >= start]
+    wins = [t for t in closed if t["win"]]
+    best = max(closed, key=lambda t: t["realized_sol"], default=None)
+    worst = min(closed, key=lambda t: t["realized_sol"], default=None)
+    pick = lambda t: {"id": t["id"], "symbol": t.get("symbol"), "mint": t["mint"], "realized_sol": t["realized_sol"]} if t else None
+    usd = sum(p * (sol_usd_at(t0) or 0) for t0, p, _ in sells)
+    return {"period": period, "step_s": step, "series": series, "realized_sol": round(run, 4), "realized_usd": round(usd, 2),
+            "sells": len(sells), "closed": len(closed), "wins": len(wins),
+            "win_rate": round(len(wins) / len(closed) * 100, 1) if closed else None, "best": pick(best), "worst": pick(worst)}
 
 
 # ---------------------------------------------------------------- worker

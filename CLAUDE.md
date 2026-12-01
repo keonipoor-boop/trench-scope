@@ -218,6 +218,11 @@ fill: live DexScreener price + slippage + fee% + priority fee) -> REPORTER (live
 partial, TP2, trailing stop after TP1, stop-loss, time stop. Mode "dryflip": every trade becomes a handoff card (open in
 Axiom / GMGN, size + TP/SL to type into the DryFlip overlay; DryFlip has no API, so the bot can't click it) and the bot
 tracks the same trade. Tables `sniper_positions`, `sniper_ticks`; kv `sniper_balance`, `sniper_settings`.
+TOP-UPS (your rule, paper money): `auto_refill` -> equity under `refill_below_sol` (5) is topped back to `refill_to_sol` (10)
+(`top_up()`, `_auto_refill()` each tick) until a cycle has `refill_profit_trades` (20) closed trades in profit, then auto top-ups
+stop (`refills().done`; switching auto_refill back on or a manual ＋ TOP UP restarts them). A top-up keeps every trade, outcome and
+the learning model, logs to `changes` and starts a shadow retrain. `cycles()` = trades / win % / PnL per cycle (EQUITY card), and
+the desk's PnL is net of everything added (kv `sniper_refills`). `POST /api/sniper/topup`.
 Axiom New Pairs presets: `core/axiom_filters.py` (paste the JSON in ⚙ RULES; default `data/sniper_filters.json`): protocols
 (mint suffix / DexScreener dexId / Jupiter launchpad), age window (the WATCHER only looks that far back), volume, mcap,
 liquidity, holders, top-10, txns, buys, sells, KOLs, keywords, X handles, dev wallets, socials. Axiom-only data (snipers,
@@ -302,6 +307,9 @@ USDC/USDT quotes converted at that hour's SOL price; token->token kept as `token
 cost; re-entry = new trade; own-wallet transfers ignored; airdrops free; transfers out leave at cost; sells with no buy -> `j_orphans`
 (never guessed). `enrich_due()`: entry/exit mcap (price x supply x SOL/USD at that hour, `sol_usd_at`), max mcap during the hold
 (GeckoTerminal candles), SOL balance before the first buy (RPC preBalances) -> size % of wallet. Unknown stays None.
+`pnl_chart(period)` (`/api/journal/pnl?period=1d|7d|30d`): realized PnL counted at each SELL (`pnl_sol` on every sell swap, so
+partial sells land in their own window), bars per hour / 6h / day + running total; PNL card in the tab. Bump `TRADES_VERSION` when
+`group_trades()` output changes (stored trades are rebuilt once by `ensure_current()`).
 Phases 2-6 of the brief (context, AI review citing trade ids, write-first journal UI, thesis engine, real-time) build on `j_trades`.
 Run `python -m pytest tests -q` after touching parsing / grouping.
 

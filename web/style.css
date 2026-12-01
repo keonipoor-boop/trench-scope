@@ -977,3 +977,17 @@ body.desk-on { background: #060607; }
 .jn-tbl { width: 100%; border-collapse: collapse; font: 10.5px "JetBrains Mono", monospace; display: block; overflow-x: auto; }
 .jn-tbl th { text-align: left; color: #6f6f6f; font-weight: 400; padding: 4px 6px; border-bottom: 1px solid #222; }
 .jn-tbl td { padding: 4px 6px; border-bottom: 1px solid #161616; white-space: nowrap; } .jn-tbl a { color: #a78bfa; }
+
+/* ---- sniper top-ups + cycles ---- */
+.dk-refill { margin-top: 8px; font-size: 10px; color: #9a9a9a; }
+.rf-h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; } .rf-h b { color: #e6e6e6; } .rf-h .dk-btn { margin-left: auto; padding: 3px 8px; font-size: 9.5px; }
+.rf-on { color: #f2e14c; } .rf-done { color: #7ee2a8; }
+.rf-t { width: 100%; border-collapse: collapse; margin-top: 6px; font: 10px "JetBrains Mono", monospace; }
+.rf-t th { text-align: left; color: #6f6f6f; font-weight: 400; border-bottom: 1px solid #222; padding: 2px 4px; } .rf-t td { padding: 2px 4px; border-bottom: 1px solid #161616; color: #cfcfcf; }
+.rf-cur td { color: #f2e14c; }
+
+/* ---- journal PnL chart ---- */
+.jn-ph { display: flex; align-items: center; gap: 8px; } .jn-per { margin-left: auto; }
+.jn-pgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin-bottom: 8px; }
+.jn-chart { width: 100%; height: 190px; display: block; } .jn-ax text { fill: #6f6f6f; font: 9px "JetBrains Mono", monospace; }
+.jn-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted #555; }

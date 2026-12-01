@@ -43,7 +43,9 @@ def conf() -> dict:
     c = {"enabled": True, "mode": "auto", "start_balance_sol": 10.0, "size_sol": 0.5, "max_open": 5, "gate": 0.72,
          "entry_min_mcap": 8_000, "entry_max_mcap": 120_000, "max_age_min": 120, "tp1_x": 2.0, "tp1_sell_pct": 50,
          "tp2_x": 4.0, "trail_pct": 35, "stop_loss_pct": 35, "max_hold_min": 240, "fee_pct": 1.0, "priority_sol": 0.001,
-         "slippage_pct": 2.0, "cooldown_min": 120, "tick_s": 15, "terminal": "axiom"}
+         "slippage_pct": 2.0, "cooldown_min": 120, "tick_s": 15, "terminal": "axiom",
+         # TOP-UPS (paper money, your rule): equity under refill_below_sol -> back to refill_to_sol, until a cycle is profitable
+         "auto_refill": True, "refill_below_sol": 5.0, "refill_to_sol": 10.0, "refill_profit_trades": 20}
     c.update(get_config().get("sniper", {}) or {})
     saved = get_db().kv_get("sniper_settings") or {}
     c.update({k: v for k, v in saved.items() if k in c})
@@ -87,6 +89,92 @@ def balance() -> float:
 
 def _set_balance(v: float):
     get_db().kv_set("sniper_balance", round(v, 6))
+
+
+# ---------------------------------------------------------------- TOP-UPS (paper balance refills)
+# Your rule: top the paper book back up to `refill_to_sol` whenever equity falls under `refill_below_sol`, until it's profitable.
+# A refill only adds paper cash: every trade, outcome and the learning model are kept, so the bot keeps learning across refills.
+# Each refill starts a new CYCLE; cycles() shows trades / win rate / PnL per cycle so you can see whether it is improving.
+# Auto refills switch off ("done") once the current cycle has `refill_profit_trades` closed trades AND is in profit.
+# PnL shown everywhere is net of refills (equity - start - everything added), so a refill never looks like a gain.
+def refills() -> dict:
+    r = get_db().kv_get("sniper_refills") or {}
+    r.setdefault("events", [])
+    r.setdefault("added_total", 0.0)
+    r.setdefault("done", False)
+    return r
+
+
+def _equity() -> float:
+    db = get_db()
+    held = sum((r["size_sol"] or 0) * (r["remaining"] or 0) * (r["last_x"] or 1)
+               for r in db.q("SELECT size_sol, remaining, last_x FROM sniper_positions WHERE status IN ('open','handoff')"))
+    return balance() + held
+
+
+def top_up(reason: str, target: float | None = None) -> dict | None:
+    """Add paper cash so equity is back to `target` (default refill_to_sol). Never removes money."""
+    ensure_tables()
+    c = conf()
+    target = float(target or c["refill_to_sol"])
+    eq = _equity()
+    add = round(target - eq, 6)
+    if add <= 0.0001:
+        return None
+    _set_balance(balance() + add)
+    r = refills()
+    ev = {"ts": int(time.time()), "equity_before": round(eq, 4), "added": add, "to": target, "reason": reason, "cycle": len(r["events"]) + 2}
+    r["events"].append(ev)
+    r["added_total"] = round(r["added_total"] + add, 6)
+    r["done"] = False if reason == "manual" else r["done"]
+    get_db().kv_set("sniper_refills", r)
+    emit("HUMAN", f"TOP-UP +{add:.2f} SOL · equity {eq:.2f} -> {target:.2f} SOL ({reason}) · cycle {ev['cycle']} starts", "info")
+    try:  # every refill is a lesson: log it and retrain on everything so far (tested in shadow before it goes live)
+        from core import learning
+        learning.change("refill", f"paper top-up +{add:.2f} SOL ({reason}); cycle {ev['cycle']} starts", ev)
+        threading.Thread(target=lambda: learning.retrain(f"refill · cycle {ev['cycle'] - 1} ended at {eq:.2f} SOL"), daemon=True).start()
+    except Exception:
+        pass
+    return ev
+
+
+def cycles() -> list[dict]:
+    """Trades split by refill: is each cycle better than the one before?"""
+    ensure_tables()
+    cuts = [e["ts"] for e in refills()["events"]]
+    rows = [dict(r) for r in get_db().q("SELECT opened_ts, closed_ts, realized_sol, size_sol FROM sniper_positions WHERE status='closed'")]
+    out = []
+    for i in range(len(cuts) + 1):
+        lo, hi = (cuts[i - 1] if i else 0), (cuts[i] if i < len(cuts) else 1 << 62)
+        cs = [r for r in rows if lo <= (r["opened_ts"] or 0) < hi]
+        w = [r for r in cs if (r["realized_sol"] or 0) > 0]
+        pnl = sum(r["realized_sol"] or 0 for r in cs)
+        size = sum(r["size_sol"] or 0 for r in cs)
+        out.append({"cycle": i + 1, "from_ts": lo or None, "to_ts": cuts[i] if i < len(cuts) else None, "trades": len(cs),
+                    "win_rate": round(len(w) / len(cs) * 100, 1) if cs else None, "realized_sol": round(pnl, 4),
+                    "per_trade_pct": round(pnl / size * 100, 1) if size else None, "current": i == len(cuts)})
+    return out
+
+
+def _auto_refill(c: dict):
+    if not c.get("auto_refill"):
+        return
+    r = refills()
+    if r["done"]:
+        return
+    cur = cycles()[-1]
+    eq = _equity()
+    if cur["trades"] >= c["refill_profit_trades"] and cur["realized_sol"] > 0 and eq >= c["refill_to_sol"]:
+        r["done"] = True
+        get_db().kv_set("sniper_refills", r)
+        emit("HUMAN", f"PROFITABLE · cycle {cur['cycle']}: {cur['trades']} trades, {cur['realized_sol']:+.2f} SOL · auto top-ups are off now", "fill")
+        try:
+            from core import learning
+            learning.change("refill", f"cycle {cur['cycle']} is profitable ({cur['realized_sol']:+.2f} SOL over {cur['trades']} trades): auto top-ups stopped", cur)
+        except Exception:
+            pass
+    elif eq < c["refill_below_sol"]:
+        top_up("auto")
 
 
 # ---------------------------------------------------------------- prices
@@ -448,6 +536,7 @@ def _tick():
     ensure_tables()
     t0 = time.monotonic()
     db = get_db()
+    _auto_refill(c)
     from core import perf
     open_pos = [dict(r) for r in db.q("SELECT * FROM sniper_positions WHERE status IN ('open','handoff')")]
     with perf.timer("sniper:watcher · candidates"):
@@ -561,6 +650,13 @@ def start_worker():
 
     def loop():
         time.sleep(10)
+        try:  # one-time: you asked to top the paper book back up to 10 SOL
+            db = get_db()
+            if not db.kv_get("topup_once_2026_12"):
+                db.kv_set("topup_once_2026_12", True)
+                top_up("you asked: back to 10 SOL", 10.0)
+        except Exception as e:
+            log("SCOUT", f"sniper top-up: {e}", "warn")
         while True:
             try:
                 tick()
@@ -597,6 +693,8 @@ def state(after: int = 0) -> dict:
     closed = [r for r in rows if r["status"] == "closed"]
     wins = [r for r in closed if r["realized_sol"] > 0]
     equity = balance() + sum(r["value_sol"] for r in open_)
+    rf = refills()
+    added = rf["added_total"]
     exposure = sum(r["size_sol"] * r["remaining"] for r in open_)
     ms = sorted(_board["tick_ms"])
     with _lock:
@@ -609,13 +707,16 @@ def state(after: int = 0) -> dict:
         pnl_hist.append([r["closed_ts"], round(run, 4)])
     return {
         "readiness": readiness(closed, c["start_balance_sol"]),
+        "refills": {"count": len(rf["events"]), "added_sol": round(added, 4), "done": rf["done"], "events": rf["events"][-10:],
+                    "auto": bool(c["auto_refill"]), "below": c["refill_below_sol"], "to": c["refill_to_sol"],
+                    "profit_trades": c["refill_profit_trades"], "cycles": cycles()},
         "fastgate": {**__import__("core.fastgate", fromlist=["stats"]).stats(), "blocked_last_tick": _board.get("fastgate_blocked", {})},
         "filters": __import__("core.axiom_filters", fromlist=["summary"]).summary(__import__("core.axiom_filters", fromlist=["load"]).load()),
         "settings": c, "operators": ops, "log": logs[-120:], "candidates": _board["candidates"], "focus": _board["focus"],
         "evidence_keys": EVIDENCE, "positions": open_, "closed": closed[:40], "pnl_series": pnl_hist,
         "handoffs": [r for r in open_ if r["handoff"] and r["handoff"].get("status") == "pending"],
         "kpi": {"balance_sol": round(balance(), 4), "equity_sol": round(equity, 4), "start_sol": c["start_balance_sol"],
-                "pnl_sol": round(equity - c["start_balance_sol"], 4),
+                "pnl_sol": round(equity - c["start_balance_sol"] - added, 4),  # net of top-ups
                 "realized_sol": round(sum(r["realized_sol"] for r in rows), 4),
                 "fees_sol": round(sum(r["fees_sol"] for r in rows), 4), "trades": len(rows), "open": len(open_),
                 "win_rate": round(len(wins) / len(closed) * 100, 1) if closed else None,
@@ -689,6 +790,10 @@ def save_settings(upd: dict) -> dict:
         elif k == "terminal" and v in ("axiom", "gmgn", "dexscreener"):
             clean[k] = v
     db = get_db()
+    if clean.get("auto_refill") and not cur.get("auto_refill"):  # switched back on: start checking again
+        r = refills()
+        r["done"] = False
+        db.kv_set("sniper_refills", r)
     db.kv_set("sniper_settings", {**(db.kv_get("sniper_settings") or {}), **clean})
     emit("HUMAN", "settings: " + ", ".join(f"{k}={v}" for k, v in clean.items()), "info")
     return conf()
@@ -838,6 +943,7 @@ def reset():
     db = get_db()
     db.x("DELETE FROM sniper_positions")
     db.kv_set("sniper_balance", conf()["start_balance_sol"])
+    db.kv_set("sniper_refills", {})
     with _lock:
         _log.clear()
         _board.update(gate_checks=0, gate_pass=0, ticks=0)

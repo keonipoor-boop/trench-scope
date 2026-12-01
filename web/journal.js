@@ -2,7 +2,7 @@
    the app never asks for a private key or seed phrase and refuses to save anything that looks like one.
    Every number here is computed by the server from your real swaps. */
 (() => {
-  const J = { on: false, trades: [], sum: null, filter: "all", q: "", open: null, timer: null };
+  const J = { on: false, trades: [], sum: null, filter: "all", q: "", open: null, timer: null, period: "7d", pnl: null };
   const sol = (v, d = 3) => v == null ? "—" : (v > 0 ? "+" : "") + (+v).toFixed(d);
   const solAbs = (v, d = 3) => v == null ? "—" : (+v).toFixed(d);
   const pct = (v) => v == null ? "—" : (v > 0 ? "+" : "") + (+v).toFixed(1) + "%";
@@ -43,6 +43,9 @@
           <div class="dk-card"><div class="dk-h">SUMMARY <i>closed trades · net of every fee</i></div><div id="jn-sum"></div></div>
         </div>
         <div class="dk-col jn-wide">
+          <div class="dk-card"><div class="dk-h jn-ph">PNL <i>realized, counted when each sell happened · net of every fee</i>
+              <span class="kl-tabs jn-per" id="jn-per">${["1d", "7d", "30d"].map(p => `<button data-p="${p}" aria-selected="${p === "7d"}">${p.toUpperCase()}</button>`).join("")}</span></div>
+            <div id="jn-pnl"></div></div>
           <div class="dk-card"><div class="dk-h">TRADES <i>one row = one position: every buy and sell of a coin until it was closed</i><em id="jn-n"></em></div>
             <div class="jn-bar"><span class="kl-tabs" id="jn-f">${["all", "open", "closed", "wins", "losses"].map(f => `<button data-f="${f}" aria-selected="${f === "all"}">${f.toUpperCase()}</button>`).join("")}</span>
               <input id="jn-q" placeholder="search coin / mint" spellcheck="false"></div>
@@ -60,6 +63,9 @@
       f.address.value = ""; // never keep what was typed, whatever it was
       if (r) { f.label.value = ""; load(); setTimeout(load, 4000); }
     };
+    document.querySelectorAll("#jn-per button").forEach(b => b.onclick = () => {
+      J.period = b.dataset.p; document.querySelectorAll("#jn-per button").forEach(x => x.setAttribute("aria-selected", x === b)); loadPnl();
+    });
     document.querySelectorAll("#jn-f button").forEach(b => b.onclick = () => {
       J.filter = b.dataset.f; document.querySelectorAll("#jn-f button").forEach(x => x.setAttribute("aria-selected", x === b)); loadTrades();
     });
@@ -151,6 +157,44 @@
     $("#jn-dlg").showModal();
   }
 
+  // ---- PNL chart: bars = PnL per hour (1D) / 6h (7D) / day (30D), line = running total -------------------
+  function renderPnl(p) {
+    const W = 760, H = 190, padL = 46, padR = 8, padT = 10, padB = 22;
+    const xs = p.series, n = xs.length || 1;
+    const vals = xs.flatMap(x => [x.pnl, x.cum]);
+    let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    if (hi - lo < 1e-9) { hi = 1; lo = -1; }
+    const pad = (hi - lo) * 0.08; hi += pad; lo -= pad;
+    const y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+    const bw = (W - padL - padR) / n, x = (i) => padL + i * bw;
+    const ticks = [hi, (hi + lo) / 2, lo].map(v => `<text x="${padL - 6}" y="${y(v) + 3}" text-anchor="end">${v.toFixed(Math.abs(hi - lo) < 2 ? 2 : 1)}</text>`).join("");
+    const lab = (ts) => { const d = new Date(ts * 1000); return p.period === "1d" ? d.toLocaleTimeString([], { hour: "2-digit", hour12: false }) + "h" : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
+    const every = Math.max(1, Math.ceil(n / 8));
+    const xl = xs.map((b, i) => i % every === 0 ? `<text x="${x(i) + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(lab(b.ts))}</text>` : "").join("");
+    const bars = xs.map((b, i) => b.pnl ? `<rect x="${(x(i) + bw * 0.15).toFixed(1)}" width="${Math.max(1, bw * 0.7).toFixed(1)}" y="${Math.min(y(0), y(b.pnl)).toFixed(1)}" height="${Math.max(1, Math.abs(y(b.pnl) - y(0))).toFixed(1)}" fill="${b.pnl > 0 ? "#7ee2a8" : "#ff8fb1"}" opacity=".55"><title>${esc(lab(b.ts))}: ${sol(b.pnl, 3)} SOL</title></rect>` : "").join("");
+    const line = xs.map((b, i) => `${(x(i) + bw / 2).toFixed(1)},${y(b.cum).toFixed(1)}`).join(" ");
+    const end = xs.length ? xs[xs.length - 1].cum : 0;
+    const cell = (k, v, c = "") => `<div class="jn-c"><i>${k}</i><b class="${c}">${v}</b></div>`;
+    const tr = (t) => t ? `<button class="jn-link" data-id="${esc(t.id)}">$${esc(t.symbol || t.mint.slice(0, 4))} ${sol(t.realized_sol)}</button>` : "—";
+    $("#jn-pnl").innerHTML = `<div class="jn-grid jn-pgrid">
+        ${cell(p.period.toUpperCase() + " PNL", sol(p.realized_sol) + " SOL", cls(p.realized_sol))}
+        ${cell("IN USD", (p.realized_usd >= 0 ? "+$" : "-$") + Math.abs(p.realized_usd).toFixed(0), cls(p.realized_usd))}
+        ${cell("CLOSED", `${p.closed} · ${p.win_rate == null ? "—" : p.win_rate + "% won"}`)}
+        ${cell("BEST", tr(p.best))}${cell("WORST", tr(p.worst))}</div>
+      ${p.sells ? `<svg class="jn-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="realized PnL ${esc(p.period)}">
+        <g class="jn-ax">${ticks}${xl}</g>
+        <line x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}" stroke="#3a3a3a"/>
+        ${bars}
+        <polyline points="${line}" fill="none" stroke="${end >= 0 ? "#7ee2a8" : "#ff8fb1"}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+      </svg><div class="jn-sub">bars = PnL per ${p.period === "1d" ? "hour" : p.period === "7d" ? "6 hours" : "day"} · line = running total over the ${p.period.toUpperCase()} · open bags not counted</div>`
+      : `<div class="jn-empty">No sells in the last ${p.period.toUpperCase()}.</div>`}`;
+    document.querySelectorAll("#jn-pnl .jn-link").forEach(b => b.onclick = () => openTrade(b.dataset.id));
+  }
+  async function loadPnl() {
+    const p = await fetch("/api/journal/pnl?period=" + J.period).then(r => r.json()).catch(() => null);
+    if (p) { J.pnl = p; renderPnl(p); }
+  }
+
   async function loadTrades() {
     const st = { all: "all", open: "open", closed: "closed", wins: "wins", losses: "losses" }[J.filter];
     const d = await fetch(`/api/journal/trades?status=${st}&q=${encodeURIComponent(J.q)}`).then(r => r.json()).catch(() => null);
@@ -162,7 +206,7 @@
     if (!s) return;
     J.sum = s; renderWallets(s.wallets || []); renderSummary(s);
     $("#jn-sync").textContent = s.busy ? "… SYNCING" : "↻ SYNC NOW";
-    loadTrades();
+    loadTrades(); loadPnl();
   }
 
   function show(on) {

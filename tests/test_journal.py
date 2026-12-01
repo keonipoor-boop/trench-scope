@@ -164,3 +164,21 @@ def test_rejects_private_keys_and_seed_phrases():
     assert looks_secret("[" + ",".join(["12"] * 64) + "]")
     assert looks_secret("abandon " * 11 + "about")
     assert not looks_secret("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")
+
+
+# ------------------------------------------------------------------ PnL chart windows
+def test_pnl_chart_counts_each_sell_in_its_own_window(monkeypatch):
+    import core.journal as j
+    monkeypatch.setattr(j, "sol_usd_at", lambda ts: 100.0)
+    now = 10 * 86400
+    s = swaps(tx("b1", now - 3 * 86400, ME, -2, 1000, fee=0),          # bought 3 days ago
+              tx("s1", now - 2 * 86400, ME, +2, -500, fee=0),          # +1 two days ago (outside 1D, inside 7D)
+              tx("s2", now - 3600, ME, +0.5, -500, fee=0))             # -0.5 an hour ago (inside 1D)
+    trades, _ = group_trades(s, {ME})
+    d1 = j.pnl_chart("1d", now=now, trade_list=trades)
+    d7 = j.pnl_chart("7d", now=now, trade_list=trades)
+    assert d1["realized_sol"] == pytest.approx(-0.5) and d1["sells"] == 1
+    assert d7["realized_sol"] == pytest.approx(0.5) and d7["sells"] == 2
+    assert d7["series"][-1]["cum"] == pytest.approx(0.5)
+    assert d1["realized_usd"] == pytest.approx(-50)
+    assert d7["closed"] == 1 and d7["win_rate"] == 100.0
