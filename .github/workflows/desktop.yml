@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]   # macOS builds in build_mac, after the release is out
         edition: [main, friends]   # Friends Edition = same app, its own name / data folder / port
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -53,7 +53,7 @@ jobs:
 
   release:
     needs: build
-    # publish whatever built: GitHub's macOS runners are sometimes unavailable, which shouldn't block Windows / Linux
+    # publish whatever built (Windows / Linux) right away; macOS runners can sit in GitHub's queue for hours
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -78,3 +78,32 @@ jobs:
             **Friends Edition** (`TrenchScope-Friends-…` files): the same app with its own data folder and port, for sharing.
             It never sees your keys, KOLs or history, and it updates with every release like the main app.
             Your keys and data live in your user folder, so installing a new version keeps them.
+
+  # macOS: GitHub's Mac runners are often queued for a long time, so they build AFTER the release is published and add
+  # their zip to it when they finish. Windows / Linux users never wait for them.
+  build_mac:
+    needs: release
+    if: ${{ always() && needs.release.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [main, friends]
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      APP_VERSION: v1.${{ github.run_number }}
+      EDITION: ${{ matrix.edition }}
+      FILE: ${{ matrix.edition == 'friends' && 'TrenchScope-Friends' || 'TrenchScope' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python build_desktop.py
+      - name: Package + add to the release
+        run: |
+          mv "dist/$FILE.app" "dist/$FILE-$APP_VERSION.app"
+          ditto -c -k --keepParent "dist/$FILE-$APP_VERSION.app" "$FILE-$APP_VERSION-macOS.zip"
+          gh release upload "$APP_VERSION" "$FILE-$APP_VERSION-macOS.zip" --clobber --repo "$GITHUB_REPOSITORY"

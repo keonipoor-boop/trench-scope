@@ -299,8 +299,9 @@ def sync_wallet(address: str, page=None) -> dict:
     Progress is saved after every page, so an error never loses work; the error is shown on the wallet in the tab."""
     ensure_tables()
     db, c = get_db(), conf()
-    if get_config().demo and page is None:
-        n = _store(address, demo_swaps(address))
+    if get_config().demo and page is None:  # demo trades are generated once per wallet (stable numbers)
+        have = db.q("SELECT COUNT(*) n FROM j_swaps WHERE wallet=?", (address,))[0]["n"]
+        n = 0 if have else _store(address, demo_swaps(address))
         db.x("UPDATE j_wallets SET synced_ts=?, backfill_done=1, swaps=(SELECT COUNT(*) FROM j_swaps WHERE wallet=?) WHERE address=?",
              (int(time.time()), address, address))
         return {"added": n}
