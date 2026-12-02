@@ -310,6 +310,14 @@ cost; re-entry = new trade; own-wallet transfers ignored; airdrops free; transfe
 `pnl_chart(period)` (`/api/journal/pnl?period=1d|7d|30d`): realized PnL counted at each SELL (`pnl_sol` on every sell swap, so
 partial sells land in their own window), bars per hour / 6h / day + running total; PNL card in the tab. Bump `TRADES_VERSION` when
 `group_trades()` output changes (stored trades are rebuilt once by `ensure_current()`).
+CRITIQUES (`core/journal_review.py`, tests `tests/test_journal_review.py`): `facts(t)` = every measured number per trade (incl.
+`after_exit_x`: peak in the 24h after your last sell / your exit, from `enrich()` v2; peak capture; drawdown; size; fees; adds;
+the coin's REAL verdict). `notes()` rules -> mistakes (sold early, gave back a winner, bought the top, averaged down, no stop,
+oversized, fee drag, bought a fake) + good moves; `patterns()` buckets closed trades (entry mcap, size, hold, adds, hour, narrative,
+REAL/fake) that differ >= 15 pts from your win rate (n >= 3), each with trade ids; `mistakes()` totals. Coins you traded that the
+scanner never checked get the full runner check via `pipeline.check_coins()` (`check_due`, table `j_checks`). Claude (keyed only)
+rewrites per-trade reviews / the coach summary, and `grounded()` DROPS any text with a number not in the data it was given or
+without a `[trade:<id>]` citation. API: `/api/journal/critique`, trade detail `review`, rows `flags`. UI: CRITIQUE card + REVIEW.
 Phases 2-6 of the brief (context, AI review citing trade ids, write-first journal UI, thesis engine, real-time) build on `j_trades`.
 Run `python -m pytest tests -q` after touching parsing / grouping.
 

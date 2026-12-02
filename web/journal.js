@@ -43,6 +43,8 @@
           <div class="dk-card"><div class="dk-h">SUMMARY <i>closed trades · net of every fee</i></div><div id="jn-sum"></div></div>
         </div>
         <div class="dk-col jn-wide">
+          <div class="dk-card jn-crit"><div class="dk-h">CRITIQUE <i>what's going wrong, from your own trades · click a coin to see the trade</i><em id="jn-cn"></em></div>
+            <div id="jn-crit"></div></div>
           <div class="dk-card"><div class="dk-h jn-ph">PNL <i>realized, counted when each sell happened · net of every fee</i>
               <span class="kl-tabs jn-per" id="jn-per">${["1d", "7d", "30d"].map(p => `<button data-p="${p}" aria-selected="${p === "7d"}">${p.toUpperCase()}</button>`).join("")}</span></div>
             <div id="jn-pnl"></div></div>
@@ -119,6 +121,7 @@
       <span class="jn-num ${cls(t.realized_sol)}"><i>PNL</i>${t.sells ? sol(t.realized_sol) : "—"}</span>
       <span class="jn-num ${cls(t.roi_pct)}"><i>ROI</i>${t.sells ? pct(t.roi_pct) : "—"}</span>
       <span class="jn-tag ${t.status === "open" ? "jn-open" : t.win ? "jn-win" : "jn-loss"}">${t.status === "open" ? "OPEN" : t.win ? "WIN" : "LOSS"}</span>
+      ${(t.flags || []).length ? `<span class="jn-flags">${t.flags.map(f => `<i class="${f.tone === "good" ? "jn-fg" : "jn-fb"}">${esc(f.title)}</i>`).join("")}</span>` : ""}
     </button>`;
   }
 
@@ -126,6 +129,21 @@
     $("#jn-n").textContent = J.trades.length + " trades";
     $("#jn-list").innerHTML = J.trades.length ? J.trades.map(row).join("") : `<div class="jn-empty">No trades${J.filter !== "all" || J.q ? " match" : " yet"}.</div>`;
     document.querySelectorAll("#jn-list .jn-row").forEach(b => b.onclick = () => openTrade(b.dataset.id));
+  }
+
+  function reviewHtml(t) {
+    const r = t.review; if (!r) return "";
+    const f = r.facts, extra = [];
+    if (f.after_exit_x != null) extra.push(`24h after you sold: peak ${money(f.max_mcap_after_24h)} (${f.after_exit_x}x your exit)`);
+    if (f.peak_capture_pct != null) extra.push(`you sold at ${f.peak_capture_pct}% of the high while you held`);
+    if (f.max_drawdown_pct > 0) extra.push(`worst point while held: -${f.max_drawdown_pct}% from entry`);
+    if (f.coin_real === true) extra.push("coin passed Trench Scope's REAL checks");
+    if (f.coin_real == null) extra.push("coin not checked for fakes yet");
+    return `<div class="jn-rev"><div class="dk-h">REVIEW <i>${esc(r.verdict)}</i></div>
+      ${r.ai ? `<div class="jn-coach"><b>COACH</b> <i>Claude, from this trade's numbers only</i><p>${cite(r.ai, { [t.id]: t.symbol })}</p></div>` : ""}
+      ${r.notes.length ? r.notes.map(n => `<div class="jn-n ${n.tone === "good" ? "jn-ngood" : "jn-nbad"}"><b>${esc(n.title)}</b><span>${esc(n.text)}</span></div>`).join("")
+        : `<div class="jn-note">No mistakes the rules can see on this one.</div>`}
+      ${extra.length ? `<div class="jn-sub" style="margin-top:6px">${extra.map(esc).join(" · ")}</div>` : ""}</div>`;
   }
 
   async function openTrade(id) {
@@ -144,6 +162,7 @@
         ${cell("MAX MC WHILE HELD", money(m.max_mcap_hold))}${cell("SIZE / WALLET", m.size_pct_wallet == null ? "—" : m.size_pct_wallet + "%")}
         ${cell("BEST X FROM ENTRY", m.max_x_from_entry == null ? "—" : m.max_x_from_entry + "x")}${cell("PEAK VS YOUR EXIT", m.left_on_table_x == null ? "—" : m.left_on_table_x + "x")}
       </div>
+      ${reviewHtml(t)}
       ${t.status === "open" ? `<div class="jn-note">Still holding ${(+t.open_tokens).toLocaleString(undefined, { maximumFractionDigits: 0 })} tokens · cost left ${solAbs(t.cost_left_sol)} SOL. PnL counts only what's been sold.</div>` : ""}
       ${t.received_free ? `<div class="jn-note">${(+t.received_free).toLocaleString(undefined, { maximumFractionDigits: 0 })} tokens arrived free (airdrop / transfer in), at zero cost.</div>` : ""}
       ${t.sent_out_cost ? `<div class="jn-note">Tokens costing ${solAbs(t.sent_out_cost)} SOL were sent to a wallet that isn't yours: left at cost, no PnL.</div>` : ""}
@@ -155,6 +174,29 @@
         <td>${esc(s.source || "")}</td><td>${esc(short(s.wallet))}</td>
         <td>${String(s.sig).startsWith("demo") ? "" : `<a href="https://solscan.io/tx/${encodeURIComponent(s.sig)}" target="_blank" rel="noopener">tx ↗</a>`}</td></tr>`).join("")}</table>`;
     $("#jn-dlg").showModal();
+  }
+
+  // ---- CRITIQUE: mistakes that cost you, patterns, coach (every claim links to the trades behind it) -------
+  const chip = (id, syms) => `<button class="jn-chip" data-id="${esc(id)}">$${esc((syms || {})[id] || id.slice(0, 6))}</button>`;
+  const chips = (ids, syms, max = 6) => ids.slice(0, max).map(i => chip(i, syms)).join("") + (ids.length > max ? `<span class="jn-more">+${ids.length - max}</span>` : "");
+  const cite = (txt, syms) => esc(txt).replace(/\[trade:\s*([0-9a-f]{6,16})\]/g, (_, id) => chip(id, syms));
+  function renderCrit(c) {
+    const syms = c.symbols || {};
+    const tot = c.mistakes.reduce((a, m) => a + (m.pnl_sol < 0 ? m.pnl_sol : 0), 0);
+    $("#jn-cn").textContent = c.mistakes.length ? `${c.mistakes.reduce((a, m) => a + m.trades, 0)} mistakes found` : "";
+    const coach = c.ai ? `<div class="jn-coach"><b>COACH</b> <i>Claude, from the numbers below only</i>${c.ai.split("\n").filter(Boolean).map(l => `<p>${cite(l.replace(/^[-•]\s*/, ""), syms)}</p>`).join("")}</div>`
+      : c.template.length ? `<div class="jn-coach"><b>BIGGEST LEAKS</b>${c.template.map(l => `<p>${cite(l, syms)}</p>`).join("")}</div>` : "";
+    $("#jn-crit").innerHTML = !c.overall.n ? `<div class="jn-empty">Critiques show up once you have closed trades.</div>` : `${coach}
+      ${c.mistakes.length ? `<div class="jn-sec">MISTAKES <i>PnL of the trades that made each one</i></div>
+        ${c.mistakes.map(m => `<div class="jn-mis"><span class="jn-mt">${esc(m.title)}</span><b>${m.trades}×</b><b class="${cls(m.pnl_sol)}">${sol(m.pnl_sol)}</b><div>${chips(m.trade_ids, syms)}</div></div>`).join("")}` : `<div class="jn-note">No rule-based mistakes in your closed trades.</div>`}
+      <div class="jn-sec">PATTERNS <i>where your results differ from your overall ${c.overall.win_rate}% win rate (${c.overall.n} closed)</i></div>
+      ${c.patterns.length ? c.patterns.map(p => `<div class="jn-pat ${p.tone === "good" ? "jn-pgood" : "jn-pbad"}"><span>${p.tone === "good" ? "▲" : "▼"}</span><p>${esc(p.text)}</p><div>${chips(p.trade_ids, syms, 4)}</div></div>`).join("")
+        : `<div class="jn-empty">${esc(c.pattern_note || "No bucket of trades stands out from your overall record yet.")}</div>`}`;
+    document.querySelectorAll("#jn-crit .jn-chip").forEach(b => b.onclick = () => openTrade(b.dataset.id));
+  }
+  async function loadCrit() {
+    const c = await fetch("/api/journal/critique").then(r => r.json()).catch(() => null);
+    if (c) renderCrit(c);
   }
 
   // ---- PNL chart: bars = PnL per hour (1D) / 6h (7D) / day (30D), line = running total -------------------
@@ -206,7 +248,7 @@
     if (!s) return;
     J.sum = s; renderWallets(s.wallets || []); renderSummary(s);
     $("#jn-sync").textContent = s.busy ? "… SYNCING" : "↻ SYNC NOW";
-    loadTrades(); loadPnl();
+    loadTrades(); loadPnl(); loadCrit();
   }
 
   function show(on) {

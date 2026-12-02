@@ -88,6 +88,34 @@ def _write_whys():
             db.upsert_coin({"mint": m, "why_llm": b, "why_llm_cat": c.get("primary_catalyst"), "why": b})
 
 
+def check_coins(coins: list[dict]) -> dict[str, dict]:
+    """The full runner check on any coins (used by the JOURNAL for coins YOU traded, runners or not): every enabled source
+    (cheap -> ohlcv -> expensive), then the REAL checks, the fake explanation, themes and catalyst. Nothing is written to `coins`."""
+    cfg = get_config()
+    thr = cfg.get_path("pipeline.runner_ath_usd", 100_000)
+    batch = {c["mint"]: dict(c) for c in coins}
+    sources = load_sources(cfg)
+    for stage in ("cheap", "ohlcv", "expensive"):
+        for s in sources:
+            if s.stage == stage and s.can_enrich():
+                try:
+                    _apply(batch, s.enrich(list(batch.values())))
+                except Exception as e:
+                    log("FEES", f"journal check {s.name}: {e}", "warn")
+    signals, rules = load_signals(cfg), load_rules()
+    ctx = {"cfg": cfg, "celebrities": {x.lower() for x in load_json_data("celebrities.json", [])}}
+    for c in batch.values():
+        try:
+            derive(c, thr)
+            c["themes"] = narratives.tag(c)
+            c["signals"], c["is_real"] = evaluate_all(c, signals)
+            c["fake"] = explain_fake(c) if c["is_real"] is False else {}
+            c["primary_catalyst"], c["catalysts"] = classify(c, rules, ctx)
+        except Exception as e:
+            log("FEES", f"journal check {c.get('symbol')}: {e}", "warn")
+    return batch
+
+
 def scan(backfill_days: float | None = None) -> dict:
     cfg = get_config()
     db = get_db()

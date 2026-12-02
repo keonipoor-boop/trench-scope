@@ -415,9 +415,12 @@ def _balance_before(wallet: str, sig: str) -> float | None:
     return None
 
 
+ENRICH_VERSION = 2  # bump when enrich() adds fields: every trade is re-enriched once
+
+
 def enrich(trade: dict) -> dict:
     """Market numbers for one trade. Never invented: a value we can't get stays None (shown as unknown)."""
-    out = {"ts": int(time.time())}
+    out = {"ts": int(time.time()), "v": ENRICH_VERSION}
     demo = get_config().demo
     sup = 1e9 if demo else _supply(trade["mint"])
     p_entry, p_exit = sol_usd_at(trade.get("first_buy_ts") or trade["first_ts"]), sol_usd_at(trade.get("last_sell_ts"))
@@ -432,14 +435,26 @@ def enrich(trade: dict) -> dict:
         r = random.Random(trade["id"])
         if out.get("entry_mcap"):
             out["max_mcap_hold"] = round(max(out["entry_mcap"], out.get("exit_mcap") or 0) * r.uniform(1.0, 2.6))
+            out["min_mcap_hold"] = round(min(out["entry_mcap"], out.get("exit_mcap") or out["entry_mcap"]) * r.uniform(0.45, 1.0))
+        if out.get("exit_mcap") and trade.get("closed_ts"):
+            out["max_mcap_after_24h"] = round(out["exit_mcap"] * r.choice([r.uniform(0.2, 1.1), r.uniform(0.2, 1.1), r.uniform(1.2, 6.0)]))
+            out["after_done"] = 1
         out["balance_before_sol"] = round(r.uniform(8, 40), 3)
     else:
         try:
-            c = _token_candles(trade["mint"], trade["first_ts"], t1)
-            if c and sup:
-                out["max_mcap_hold"] = round(max(x[2] for x in c) * sup)
-                out["min_mcap_hold"] = round(min(x[3] for x in c) * sup)
+            now = int(time.time())
+            closed = trade.get("closed_ts")
+            t_end = min(now, closed + 86400) if closed else t1
+            c = _token_candles(trade["mint"], trade["first_ts"], t_end)
+            hold = [x for x in c if x[0] <= t1]
+            after = [x for x in c if closed and x[0] > closed]
+            if hold and sup:
+                out["max_mcap_hold"] = round(max(x[2] for x in hold) * sup)
+                out["min_mcap_hold"] = round(min(x[3] for x in hold) * sup)
                 out["candles"] = len(c)
+            if after and sup:  # what it did in the 24h after you sold (complete once 24h have passed)
+                out["max_mcap_after_24h"] = round(max(x[2] for x in after) * sup)
+                out["after_done"] = 1 if now >= closed + 86400 else 0
         except Exception as e:
             out["candles_error"] = str(e)[:100]
         if trade.get("first_buy_sig") and trade["wallets"]:
@@ -452,6 +467,10 @@ def enrich(trade: dict) -> dict:
         out["left_on_table_x"] = round(out["max_mcap_hold"] / out["exit_mcap"], 2)  # how much higher it went than where you sold
     if out.get("max_mcap_hold") and out.get("entry_mcap"):
         out["max_x_from_entry"] = round(out["max_mcap_hold"] / out["entry_mcap"], 2)
+    if out.get("min_mcap_hold") and out.get("entry_mcap"):
+        out["max_drawdown_pct"] = round((1 - out["min_mcap_hold"] / out["entry_mcap"]) * 100, 1)  # worst point vs your entry
+    if out.get("max_mcap_after_24h") and out.get("exit_mcap"):
+        out["after_exit_x"] = round(out["max_mcap_after_24h"] / out["exit_mcap"], 2)  # peak in the 24h after you sold / your exit
     return out
 
 
@@ -459,9 +478,13 @@ def enrich_due(limit: int | None = None) -> int:
     ensure_tables()
     db = get_db()
     limit = limit or conf()["enrich_per_run"]
+    now = int(time.time())
     rows = db.q("""SELECT t.id, t.data FROM j_trades t LEFT JOIN j_enrich e ON e.trade_id = t.id
-                   WHERE e.trade_id IS NULL OR (t.status='open' AND e.ts < ?) ORDER BY t.first_ts DESC LIMIT ?""",
-                (int(time.time()) - 1800, limit))
+                   WHERE e.trade_id IS NULL OR (t.status='open' AND e.ts < ?)
+                      OR IFNULL(json_extract(e.data,'$.v'), 0) < ?
+                      OR (t.status='closed' AND IFNULL(json_extract(e.data,'$.after_done'), 0) = 0 AND e.ts < ? AND t.last_ts > ?)
+                   ORDER BY t.first_ts DESC LIMIT ?""",
+                (now - 1800, ENRICH_VERSION, now - 3600, now - 3 * 86400, limit))
     n = 0
     for r in rows:
         t = json.loads(r["data"])
@@ -607,6 +630,11 @@ def run_once() -> dict:
                 log("KOLS", f"journal sync {w['address'][:6]}: {e}", "warn")
         res["rebuild"] = rebuild()
         res["enriched"] = enrich_due()
+        try:
+            from core import journal_review
+            res["reviewed"] = journal_review.review_due()
+        except Exception as e:
+            log("KOLS", f"journal review: {e}", "warn")
         return res
 
 

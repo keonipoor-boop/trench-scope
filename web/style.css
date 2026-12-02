@@ -991,3 +991,22 @@ body.desk-on { background: #060607; }
 .jn-pgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin-bottom: 8px; }
 .jn-chart { width: 100%; height: 190px; display: block; } .jn-ax text { fill: #6f6f6f; font: 9px "JetBrains Mono", monospace; }
 .jn-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted #555; }
+
+/* ---- journal critique ---- */
+.jn-coach { background: #121109; border: 1px solid #3a3514; border-radius: 2px; padding: 8px 10px; margin-bottom: 8px; }
+.jn-coach > b { color: #f2e14c; font-size: 10px; letter-spacing: .1em; } .jn-coach > i { color: #7c7c7c; font-size: 9.5px; font-style: normal; margin-left: 6px; }
+.jn-coach p { margin: 5px 0 0; font: 12px/1.45 Inter, sans-serif; color: #dedede; }
+.jn-sec { font-size: 9.5px; letter-spacing: .1em; color: #9a9a9a; margin: 10px 0 4px; } .jn-sec i { font-style: normal; letter-spacing: 0; color: #6f6f6f; margin-left: 6px; }
+.jn-mis { display: grid; grid-template-columns: 190px 34px 70px 1fr; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #191919; font-size: 11px; }
+.jn-mt { color: #ff8fb1; } .jn-mis b { font-weight: 500; color: #ddd; }
+.jn-pat { display: grid; grid-template-columns: 14px 1fr; gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid #191919; }
+.jn-pat p { margin: 0; font: 11.5px/1.4 Inter, sans-serif; color: #cfcfcf; } .jn-pat > div { grid-column: 2; }
+.jn-pgood > span { color: #7ee2a8; } .jn-pbad > span { color: #ff8fb1; }
+.jn-chip { background: #141416; border: 1px solid #2c2c2c; color: #d8d8d8; font: 10px "JetBrains Mono", monospace; padding: 1px 6px; margin: 2px 4px 0 0; border-radius: 2px; cursor: pointer; }
+.jn-chip:hover { border-color: #f2e14c; color: #f2e14c; } .jn-more { font-size: 10px; color: #6f6f6f; }
+.jn-flags { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: -2px; }
+.jn-flags i { font-style: normal; font-size: 9px; padding: 0 5px; border-radius: 2px; border: 1px solid; }
+.jn-fb { color: #ff8fb1; border-color: #4a2733; } .jn-fg { color: #7ee2a8; border-color: #24452f; }
+.jn-rev { margin-top: 12px; } .jn-n { display: grid; grid-template-columns: 170px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid #191919; font: 11.5px/1.4 Inter, sans-serif; }
+.jn-nbad b { color: #ff8fb1; font-weight: 600; } .jn-ngood b { color: #7ee2a8; font-weight: 600; } .jn-n span { color: #d0d0d0; }
+@media (max-width: 700px) { .jn-mis { grid-template-columns: 1fr 34px 70px; } .jn-mis > div { grid-column: 1 / -1; } .jn-n { grid-template-columns: 1fr; gap: 2px; } }

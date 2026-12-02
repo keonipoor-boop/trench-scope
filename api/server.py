@@ -627,8 +627,21 @@ def journal_sync(req: Request):
 
 @app.get("/api/journal/trades")
 def journal_trades(status: str = "all", q: str = "", limit: int = 500):
-    from core import journal
-    return {"trades": journal.trades(status, q, min(limit, 5000)), "busy": journal._busy.locked()}
+    from core import journal, journal_review
+    ts = journal.trades(status, q, min(limit, 5000))
+    for t in ts:  # the critique flags on each row
+        r = journal_review.review(t, with_ai=False)
+        t["verdict"], t["flags"] = r["verdict"], [{"key": n["key"], "title": n["title"], "tone": n["tone"]} for n in r["notes"]]
+    return {"trades": ts, "busy": journal._busy.locked()}
+
+
+@app.get("/api/journal/critique")
+def journal_critique():
+    """What's going wrong across all your trades: mistake totals, patterns, coach write-up (each claim cites trade ids)."""
+    from core import journal, journal_review
+    out = journal_review.coach()
+    out["symbols"] = {t["id"]: t.get("symbol") or t["mint"][:4] for t in journal.trades(limit=100000)}
+    return out
 
 
 @app.get("/api/journal/trades/{tid}")
@@ -637,6 +650,8 @@ def journal_trade(tid: str):
     t = journal.trade(tid)
     if not t:
         raise HTTPException(404, "no such trade")
+    from core import journal_review
+    t["review"] = journal_review.review(t)
     return t
 
 
