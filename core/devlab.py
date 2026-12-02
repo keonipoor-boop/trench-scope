@@ -170,7 +170,12 @@ def kit(i: dict, parent: dict) -> dict:
     name = i["name"][:32]
     sym = re.sub(r"[^A-Z0-9]", "", i["ticker"].upper())[:13]
     desc = f"{name} (${sym}). The {i['keyword']} meta's newest face. Community first, no promises."
-    return {"name": name, "symbol": sym, "description": desc[:300], "website": "", "post": post,
+    try:  # the X post to launch with, written the way devs actually post (core/devstyle); Claude rewrites it on DRAFT
+        from core import drafts
+        launch_post = drafts._template("idea", {"keyword": i["keyword"], "ticker": sym, "name": name, "parent": parent.get("symbol") and f"${parent['symbol']}"})
+    except Exception:
+        launch_post = None
+    return {"name": name, "symbol": sym, "description": desc[:300], "website": "", "post": post, "launch_post": launch_post,
             "image_prompt": f"{name}: a bold, simple meme mascot, {i['keyword']} theme, flat colors, clean background, centered, no text",
             "platform": "Pump", "dev_buy_presets": [1, 3, 5, 10], "dev_buy_sol": 1}
 
@@ -342,6 +347,15 @@ def dev_metas(days: float = 3) -> list[dict]:
     return out
 
 
+def _dev_style() -> dict | None:
+    try:
+        from core import devstyle
+        return devstyle.summary()
+    except Exception as e:
+        log("THESIS", f"dev style: {e}", "warn")
+        return None
+
+
 def _tracked_wallets() -> set:
     from core import devs
     return {w for t in devs.tracked() for w in t["wallets"]}
@@ -381,7 +395,7 @@ def _state() -> dict:
                             "ath": p.get("ath_mcap"), "age_h": round((now - (p.get("created_ts") or now)) / 3600, 1),
                             "is_real": p.get("is_real"), "words": words(p.get("name")),
                             "beta": beta_stats(p, recent, runner_ath)} for p in parents],
-            "ideas": ideas, "readiness": readiness(), "base_rate": round(base_rate() * 100, 2), "dev_metas": dev_metas(), "new_pairs": new_pair_narratives(),
+            "ideas": ideas, "readiness": readiness(), "base_rate": round(base_rate() * 100, 2), "dev_metas": dev_metas(), "dev_style": _dev_style(), "new_pairs": new_pair_narratives(),
             "bars": {"right": bars()[0], "partial": bars()[1]}}
 
 

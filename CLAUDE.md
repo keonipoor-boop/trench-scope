@@ -291,6 +291,10 @@ Narratives come from runners AND New Pairs (`new_pair_narratives()`: words spiki
 before); both are interleaved each pass. Every idea carries a launch `kit` matching Axiom's Token Deploy form (name <=32,
 symbol <=13, description, post = the narrative's X post, image prompt, platform, dev-buy presets) with copy buttons;
 deploying stays a manual click in Axiom.
+`core/devstyle.py`: HOW DEVS POST. Learns the style of launch posts from your tracked devs (pinned post + the post each of their
+coins links to; else posts behind REAL runners): length, lowercase, emoji, line breaks, $ticker / hashtags, openers. Drafts get
+`guidance()` (style + examples) and templates get `restyle()`; `too_close()` drops any draft sharing a 5-word run (or most words)
+with a post: style only, never their words, names or handles. Kits carry a `launch_post`; DEV METAS shows HOW THEY POST.
 `dev_metas()` studies tracked devs (DEV SYSTEM): words/themes they launch + their own X bio / pinned post (`dev_x`).
 `core/drafts.py`: instant tweet drafts for YOUR account (triggers: REAL runner crossing $100k, sniper buy/sell, META SHIFT,
 hourly thesis, an idea you click). Claude in your own voice (your pasted tweets) else templates; never impersonates anyone;
@@ -310,6 +314,10 @@ cost; re-entry = new trade; own-wallet transfers ignored; airdrops free; transfe
 `pnl_chart(period)` (`/api/journal/pnl?period=1d|7d|30d`): realized PnL counted at each SELL (`pnl_sol` on every sell swap, so
 partial sells land in their own window), bars per hour / 6h / day + running total; PNL card in the tab. Bump `TRADES_VERSION` when
 `group_trades()` output changes (stored trades are rebuilt once by `ensure_current()`).
+HISTORY SYNC (`sync_wallet`, tests `tests/test_journal_sync.py`): NEW pages until a known tx, a GAP cursor (`gap_sig`) when that
+didn't fit in `forward_pages`, then HISTORY back to the first tx. Only an EMPTY page (or Helius' end) means done: Helius returns
+short pages mid-history (`helius_page`; the same fix is in `kol_research._helius_page`, KOL syncs resumed once). Progress saved
+every page; `oldest_ts` ("back to <date>") and `last_error` are shown on the wallet.
 CRITIQUES (`core/journal_review.py`, tests `tests/test_journal_review.py`): `facts(t)` = every measured number per trade (incl.
 `after_exit_x`: peak in the 24h after your last sell / your exit, from `enrich()` v2; peak capture; drawdown; size; fees; adds;
 the coin's REAL verdict). `notes()` rules -> mistakes (sold early, gave back a winner, bought the top, averaged down, no stop,

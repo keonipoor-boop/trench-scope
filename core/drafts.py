@@ -59,13 +59,47 @@ def save_settings(upd: dict) -> dict:
     return cur
 
 
-VOICE_SYSTEM = ("You draft tweets for the user's OWN X account about Solana memecoins. Write in the user's voice, using their "
-                "sample tweets for tone only. Never impersonate or speak as anyone else, never invent facts, quotes, "
-                "endorsements or numbers: use only the data given. If the data says the user holds the coin, say so "
-                "plainly. Under 260 characters. No more than 2 hashtags. Output only the tweet.")
+VOICE_SYSTEM = ("You draft tweets for the user's OWN X account about Solana memecoins and their narratives. Never impersonate or "
+                "speak as anyone else, never invent facts, quotes, endorsements or numbers: use only the data given. If the data "
+                "says the user holds the coin, say so plainly. Under 240 characters. Output only the tweet.")
 
 
 def _template(trigger: str, d: dict) -> str:
+    """Casual, human-sounding fallbacks (several variants), then restyled to how devs actually post (core/devstyle)."""
+    import random
+    r = random.Random(json.dumps(d, sort_keys=True, default=str))
+    raw = _template_raw(trigger, d, r)
+    try:
+        from core import devstyle
+        return devstyle.restyle(raw, seed=r.randint(0, 999))
+    except Exception:
+        return raw
+
+
+def _template_raw(trigger: str, d: dict, r) -> str:
+    sym = f"${d.get('symbol')}" if d.get("symbol") else ""
+    hold = " (holding)" if d.get("holding") else ""
+    if trigger == "idea":
+        kw, tk, parent = d.get("keyword") or "this", d.get("ticker") or "", d.get("parent") or "the last one"
+        return r.choice([
+            f"{parent} ran and nobody's talking about the {kw} angle yet. ${tk}",
+            f"the {kw} meta isn't done. not even close. ${tk}",
+            f"you saw what {parent} did. {kw} round two ${tk}",
+            f"{kw} szn still loading... ${tk}",
+        ] + ([f"{d['pitch']}. ${tk}"] if d.get("pitch") else []))
+    if trigger == "runner":
+        return r.choice([f"{sym} just went through 100k in {d.get('ttt', '?')} min and the chart's clean{hold}",
+                         f"{sym} 100k in {d.get('ttt', '?')} min. checks out so far{hold}",
+                         f"been watching {sym}. 100k already{hold}"])
+    if trigger == "meta_shift":
+        return r.choice([f"meta's shifting. {d.get('leader', '')} is where the money's going now",
+                         f"rotation happening. {d.get('leader', '')} taking over"])
+    if trigger == "thesis":
+        return f"{d.get('leader', 'nothing')} leading right now. {d.get('runners', 0)} runners in the last hour"
+    return _template_plain(trigger, d)
+
+
+def _template_plain(trigger: str, d: dict) -> str:
     sym = f"${d.get('symbol')}" if d.get("symbol") else ""
     hold = " (I hold this)" if d.get("holding") else ""
     if trigger == "runner":
@@ -86,14 +120,23 @@ def _template(trigger: str, d: dict) -> str:
 
 
 def _llm(trigger: str, d: dict, voice: str) -> str | None:
+    """Claude, told how devs actually word their posts (measured style + examples); a draft that copies any of them is dropped."""
     if not llm.available():
         return None
-    p = f"Event: {TRIGGERS.get(trigger, trigger)}\nData (JSON): {json.dumps(d, default=str)[:3000]}\n"
+    from core import devstyle
+    p = f"Event: {TRIGGERS.get(trigger, trigger)}\nData (JSON): {json.dumps(d, default=str)[:3000]}\n\n{devstyle.guidance()}\n"
     if voice.strip():
-        p += f"\nThe user's own past tweets (tone reference only):\n{voice[:2500]}\n"
+        p += f"\nThe user's own past tweets (their voice wins over the examples):\n{voice[:2500]}\n"
     p += "\nDraft one tweet."
-    out = llm.ask(p, system=VOICE_SYSTEM, max_tokens=200)
-    return out.strip().strip('"') if out else None
+    for _ in range(2):
+        out = llm.ask(p, system=VOICE_SYSTEM, max_tokens=200)
+        if not out:
+            return None
+        out = out.strip().strip('"')
+        if not devstyle.too_close(out):
+            return out
+        p += "\nThat copied wording from an example. Write it completely in your own words."
+    return None
 
 
 def _notify_discord(hook: str, draft: dict):

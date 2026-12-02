@@ -65,7 +65,11 @@
         <div class="dk-rn"><b>$${esc(n.symbol || "?")} <i class="dk-tag" style="color:${n.is_real ? "#7ee2a8" : "#ffcf8a"}">${n.is_real ? "REAL" : "ANALYZING"}</i></b><span>${esc(n.name || "")} · peak ${fmt(n.ath)} · ${n.age_h}h</span></div></div>
         <div class="lb-beta">${Object.entries(n.beta).map(([w, b]) => `<span title="coins launched after it reusing '${esc(w)}'"><b>${esc(w)}</b> ${b.launched} launched · ${b.ran} ran${b.rate != null ? ` (${b.rate}%)` : ""}${b.best && b.best.ath ? ` · best ${fmt(b.best.ath)}` : ""}</span>`).join("") || '<span>no key words</span>'}</div></div>`).join("")
       || '<div class="dk-empty">waiting for today\'s runners…</div>';
-    $("#lb-metas").innerHTML = (d.dev_metas || []).map(m => `<div class="lb-meta"><b>★ ${esc(m.name)}</b>${m.handle ? ` <span class="dim">@${esc(m.handle)}</span>` : ""}
+    const st = d.dev_style;
+    const styleHtml = st && st.posts ? `<div class="lb-style"><b>HOW THEY POST</b> <i>${st.posts} posts from ${esc(st.from)} · drafts copy the style, never the words</i>
+        <div class="w"><span>~${st.median_chars} chars</span><span>${st.lowercase_pct}% lowercase</span><span>${st.emoji_pct}% emoji ${esc((st.emojis || []).slice(0, 3).join(""))}</span><span>${st.linebreak_pct}% line breaks</span><span>${st.cashtag_pct}% $ticker</span><span>${st.hashtag_pct}% hashtags</span>${(st.openers || []).length ? `<span>opens with: ${esc(st.openers.slice(0, 4).join(", "))}</span>` : ""}</div>
+        ${(st.examples || []).map(e => `<q>${esc(e.slice(0, 160))}</q>`).join("")}</div>` : "";
+    $("#lb-metas").innerHTML = styleHtml + (d.dev_metas || []).map(m => `<div class="lb-meta"><b>★ ${esc(m.name)}</b>${m.handle ? ` <span class="dim">@${esc(m.handle)}</span>` : ""}
         <div class="dim">${m.needs_wallet ? "add their dev wallet in DEV SYSTEM to study their launches" : `${m.launches} launches in 3 days${m.best ? ` · best <button class="lb-coin" data-mint="${esc(m.best.mint)}">$${esc(m.best.symbol || "?")}</button> ${fmt(m.best.ath)}` : ""}`}</div>
         ${m.words.length || m.themes.length ? `<div class="w">${[...m.themes, ...m.words].map(w => `<span>${esc(w)}</span>`).join("")}</div>` : ""}
         ${m.x_pinned ? `<q>📌 ${esc(m.x_pinned.slice(0, 180))}</q>` : m.x_bio ? `<q>${esc(m.x_bio.slice(0, 160))}</q>` : ""}</div>`).join("")
@@ -147,7 +151,7 @@
     return `<div class="lb-kit" ${open ? "" : "hidden"} data-kitbox="${i.id}">
       <div class="kit-h"><b>TOKEN DEPLOY · launch kit</b><span>paste into Axiom's deploy form · dev readiness ${L.data ? L.data.readiness.score.toFixed(1) : "—"}/100${L.data && L.data.readiness.score < 70 ? " · paper record not ready yet" : ""}</span></div>
       ${f("NAME", k.name, "name", `${k.name.length}/32`)}${f("SYMBOL", k.symbol, "symbol", `${k.symbol.length}/13`)}
-      ${f("DESCRIPTION", k.description, "description")}${f("POST", k.post, "post", "the narrative's X post")}${f("IMAGE PROMPT", k.image_prompt, "image_prompt", "for Axiom's AI image")}
+      ${f("DESCRIPTION", k.description, "description")}${f("POST", k.post, "post", "the narrative's X post")}${f("LAUNCH TWEET", k.launch_post, "launch_post", "written how your devs post · ✎ DRAFT for a Claude version")}${f("IMAGE PROMPT", k.image_prompt, "image_prompt", "for Axiom's AI image")}
       <div class="kit-f"><span>PLATFORM · DEV BUY</span><code>${esc(k.platform)} · ${k.dev_buy_presets.map(x => `<b class="${x === k.dev_buy_sol ? "on" : ""}">${x} SOL</b>`).join(" ")}</code></div>
       <div class="lb-act"><button class="dk-btn pri" data-kitall="${i.id}">COPY ALL</button><a class="dk-btn" href="https://axiom.trade/" target="_blank" rel="noopener noreferrer">OPEN AXIOM ↗</a>
         <button class="dk-btn" data-kc="${i.id}:symbol">COPY SYMBOL</button></div></div>`;
@@ -178,7 +182,7 @@
     });
     document.querySelectorAll("#lab [data-kc]").forEach(b => b.onclick = () => { const [id, key] = b.dataset.kc.split(":"); clip(b, ideaBy(id).kit[key] || ""); });
     document.querySelectorAll("#lab [data-kitall]").forEach(b => b.onclick = () => { const k = ideaBy(b.dataset.kitall).kit;
-      clip(b, `Name: ${k.name}\nSymbol: ${k.symbol}\nDescription: ${k.description}\nPost: ${k.post || ""}\nImage prompt: ${k.image_prompt}\nPlatform: ${k.platform}\nDev buy: ${k.dev_buy_sol} SOL`); });
+      clip(b, `Name: ${k.name}\nSymbol: ${k.symbol}\nDescription: ${k.description}\nPost: ${k.post || ""}\nLaunch tweet: ${k.launch_post || ""}\nImage prompt: ${k.image_prompt}\nPlatform: ${k.platform}\nDev buy: ${k.dev_buy_sol} SOL`); });
     document.querySelectorAll("#lab [data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "COPIED"; } catch { prompt("Idea:", b.dataset.copy); } });
   }
 

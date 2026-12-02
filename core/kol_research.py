@@ -114,6 +114,9 @@ def ensure_trade_tables():
     db.x("CREATE INDEX IF NOT EXISTS ix_kol_trades_wm ON kol_trades(wallet, mint)")
     db.x("""CREATE TABLE IF NOT EXISTS kol_sync (wallet TEXT PRIMARY KEY, oldest_sig TEXT, done INTEGER DEFAULT 0,
             source TEXT, updated_ts INTEGER)""")
+    if not db.kv_get("kol_backfill_fix_v2"):  # old syncs stopped at the first short page: resume them from where they stopped
+        db.x("UPDATE kol_sync SET done=0 WHERE source='helius'")
+        db.kv_set("kol_backfill_fix_v2", True)
     cols = {r["name"] for r in db.q("PRAGMA table_info(kol_trades)")}
     if "peer" not in cols:
         db.x("ALTER TABLE kol_trades ADD COLUMN peer TEXT")
@@ -175,7 +178,9 @@ def _helius_page(wallet: str, before: str | None) -> tuple[list[dict], str | Non
         raise
     if not isinstance(txs, list) or not txs:
         return [], None, True
-    return txs, txs[-1].get("signature"), len(txs) < 100
+    # NOT exhausted on a short page: Helius often returns < 100 mid-history (failed / unparsable txs dropped).
+    # Only an empty page means we reached the wallet's first transaction.
+    return txs, txs[-1].get("signature"), False
 
 
 def _helius_sync(wallet: str) -> None:

@@ -55,6 +55,14 @@ def ensure_tables():
             quote TEXT, quote_amount REAL, price_sol REAL, fee_sol REAL, tip_sol REAL, source TEXT, peer TEXT, tacct TEXT,
             raw_ref TEXT, PRIMARY KEY (wallet, sig, mint))""")
     db.x("CREATE INDEX IF NOT EXISTS ix_j_swaps_mint ON j_swaps(mint, ts)")
+    cols = {r["name"] for r in db.q("PRAGMA table_info(j_wallets)")}
+    for col in ("gap_sig TEXT", "oldest_ts INTEGER", "pages INTEGER DEFAULT 0", "last_error TEXT", "error_ts INTEGER"):
+        if col.split()[0] not in cols:
+            db.x(f"ALTER TABLE j_wallets ADD COLUMN {col}")
+    if not db.kv_get("journal_backfill_fix_v2"):
+        # v1 stopped the backfill at the first short page (Helius often returns < 100): resume every wallet from where it stopped
+        db.x("UPDATE j_wallets SET backfill_done=0")
+        db.kv_set("journal_backfill_fix_v2", True)
     db.x("CREATE TABLE IF NOT EXISTS j_trades (id TEXT PRIMARY KEY, mint TEXT, status TEXT, first_ts INTEGER, last_ts INTEGER, data TEXT)")
     db.x("CREATE INDEX IF NOT EXISTS ix_j_trades_ts ON j_trades(first_ts)")
     db.x("CREATE TABLE IF NOT EXISTS j_enrich (trade_id TEXT PRIMARY KEY, ts INTEGER, data TEXT)")
@@ -273,41 +281,92 @@ def _store(wallet: str, rows: list[dict]) -> int:
     return n
 
 
-def sync_wallet(address: str) -> dict:
-    """New swaps first, then keep backfilling older history each run until the first transaction."""
+def helius_page(address: str, before: str | None) -> tuple[list[dict], str | None, bool]:
+    """One page of the wallet's history (newest first). Returns (txs, next_before, exhausted). Only an EMPTY page means the
+    start of the history: Helius often returns fewer than 100 mid-history (it drops failed / unparsable txs)."""
     from core.kol_research import _helius_page
+    txs, nxt, _short = _helius_page(address, before)
+    if txs:
+        return txs, txs[-1].get("signature"), False
+    return [], nxt, nxt is None  # empty: either "continue from <sig>" (a stretch with nothing to parse) or the very end
+
+
+def sync_wallet(address: str, page=None) -> dict:
+    """Every transaction the wallet ever made, in three parts:
+    NEW      newest pages until we reach a transaction we already have
+    GAP      if that took more than `forward_pages` (app was off, busy wallet), the rest is fetched on the next runs
+    HISTORY  older and older pages each run until the wallet's very first transaction (`backfill_done`)
+    Progress is saved after every page, so an error never loses work; the error is shown on the wallet in the tab."""
     ensure_tables()
     db, c = get_db(), conf()
-    if get_config().demo:
+    if get_config().demo and page is None:
         n = _store(address, demo_swaps(address))
         db.x("UPDATE j_wallets SET synced_ts=?, backfill_done=1, swaps=(SELECT COUNT(*) FROM j_swaps WHERE wallet=?) WHERE address=?",
              (int(time.time()), address, address))
         return {"added": n}
-    if not env("HELIUS_API_KEY"):
-        raise RuntimeError("needs a Helius key (⚙ SETTINGS): it reads your wallet's public transaction history")
-    known = {r["sig"] for r in db.q("SELECT sig FROM j_swaps WHERE wallet=? ORDER BY ts DESC LIMIT 400", (address,))}
-    added, before = 0, None
-    for _ in range(c["forward_pages"]):
-        txs, nxt, done = _helius_page(address, before)
-        added += _store(address, [s for t in txs for s in parse_tx(t, address)])
-        if done or not nxt or any(t.get("signature") in known for t in txs):
+    if page is None:
+        if not env("HELIUS_API_KEY"):
+            raise RuntimeError("needs a Helius API key (⚙ SETTINGS): it reads your wallet's public transaction history")
+        page = helius_page
+    w = dict(db.q("SELECT * FROM j_wallets WHERE address=?", (address,))[0])
+    known = {r["sig"] for r in db.q("SELECT sig FROM j_swaps WHERE wallet=?", (address,))}
+    added, pages = 0, 0
+
+    def take(txs):
+        nonlocal added, pages
+        pages += 1
+        rows = [s for t in txs for s in parse_tx(t, address)]
+        added += _store(address, rows)
+        ts = [t.get("timestamp") for t in txs if t.get("timestamp")]
+        if ts:
+            db.x("UPDATE j_wallets SET oldest_ts=MIN(IFNULL(oldest_ts, ?), ?), pages=IFNULL(pages,0)+1 WHERE address=?", (min(ts), min(ts), address))
+        return any(t.get("signature") in known for t in txs)
+
+    # NEW: newest first, until we touch history we already have
+    before, first_run = None, not known and not w.get("oldest_sig")
+    for i in range(c["forward_pages"]):
+        txs, nxt, done = page(address, before)
+        hit = take(txs)
+        if first_run and i == 0 and txs:
+            db.x("UPDATE j_wallets SET oldest_sig=IFNULL(oldest_sig, ?) WHERE address=?", (nxt, address))
+        if hit or done:
+            if done and first_run:  # the whole history fit in the first pass
+                db.x("UPDATE j_wallets SET backfill_done=1 WHERE address=?", (address,))
             break
         before = nxt
-    w = db.q("SELECT * FROM j_wallets WHERE address=?", (address,))[0]
+        if first_run:
+            db.x("UPDATE j_wallets SET oldest_sig=? WHERE address=?", (before, address))
+    else:
+        if not first_run:  # didn't reach known history yet: remember where to continue (newest gap first)
+            db.x("UPDATE j_wallets SET gap_sig=? WHERE address=?", (before, address))
+
+    # GAP: continue a NEW pass that ran out of pages last time
+    gap = db.q("SELECT gap_sig FROM j_wallets WHERE address=?", (address,))[0]["gap_sig"]
+    n = 0
+    while gap and n < c["backfill_pages_per_run"]:
+        txs, nxt, done = page(address, gap)
+        n += 1
+        if take(txs) or done:
+            gap = None
+        else:
+            gap = nxt
+        db.x("UPDATE j_wallets SET gap_sig=? WHERE address=?", (gap, address))
+
+    # HISTORY: older pages until the very first transaction
+    w = dict(db.q("SELECT * FROM j_wallets WHERE address=?", (address,))[0])
     if not w["backfill_done"]:
         before = w["oldest_sig"] or (db.q("SELECT sig FROM j_swaps WHERE wallet=? ORDER BY ts ASC LIMIT 1", (address,)) or [{"sig": None}])[0]["sig"]
         for _ in range(c["backfill_pages_per_run"]):
-            txs, nxt, done = _helius_page(address, before)
-            added += _store(address, [s for t in txs for s in parse_tx(t, address)])
-            if done or not nxt:
-                db.x("UPDATE j_wallets SET backfill_done=1, oldest_sig=? WHERE address=?", (before, address))
+            txs, nxt, done = page(address, before)
+            take(txs)
+            if done:
+                db.x("UPDATE j_wallets SET backfill_done=1 WHERE address=?", (address,))
                 break
             before = nxt
-        else:
             db.x("UPDATE j_wallets SET oldest_sig=? WHERE address=?", (before, address))
-    db.x("UPDATE j_wallets SET synced_ts=?, swaps=(SELECT COUNT(*) FROM j_swaps WHERE wallet=?) WHERE address=?",
+    db.x("UPDATE j_wallets SET synced_ts=?, last_error=NULL, swaps=(SELECT COUNT(*) FROM j_swaps WHERE wallet=?) WHERE address=?",
          (int(time.time()), address, address))
-    return {"added": added}
+    return {"added": added, "pages": pages}
 
 
 # ---------------------------------------------------------------- SOL price history
@@ -627,6 +686,7 @@ def run_once() -> dict:
                 res[w["address"]] = sync_wallet(w["address"])
             except Exception as e:
                 res[w["address"]] = {"error": str(e)[:160]}
+                get_db().x("UPDATE j_wallets SET last_error=?, error_ts=? WHERE address=?", (str(e)[:200], int(time.time()), w["address"]))
                 log("KOLS", f"journal sync {w['address'][:6]}: {e}", "warn")
         res["rebuild"] = rebuild()
         res["enriched"] = enrich_due()

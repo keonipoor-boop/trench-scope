@@ -78,7 +78,8 @@
   function renderWallets(ws) {
     $("#jn-wallets").innerHTML = ws.length ? ws.map(w => `<div class="jn-w">
         <div><b>${esc(w.label || short(w.address))}</b><code title="${esc(w.address)}">${esc(short(w.address))}</code></div>
-        <span>${w.swaps || 0} swaps · ${w.backfill_done ? "full history" : `<i class="jn-warn">backfilling…</i>`} · ${w.synced_ts ? "synced " + when(w.synced_ts) : "not synced yet"}</span>
+        <span>${w.swaps || 0} swaps · ${w.backfill_done ? "full history ✓" : `<i class="jn-warn">loading older history…</i>`}${w.oldest_ts ? ` · back to <b class="jn-back">${esc(new Date(w.oldest_ts * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }))}</b>` : ""} · ${w.synced_ts ? "synced " + when(w.synced_ts) : "not synced yet"}</span>
+        ${w.last_error ? `<span class="jn-err">⚠ sync failed: ${esc(w.last_error)}</span>` : ""}
         <button class="jn-x" data-a="${esc(w.address)}" title="remove this wallet and its trades">✕</button></div>`).join("")
       : `<div class="jn-empty">Add a wallet to start. History is read from the chain (needs a Helius key in ⚙ SETTINGS).</div>`;
     document.querySelectorAll("#jn-wallets .jn-x").forEach(b => b.onclick = async () => {
