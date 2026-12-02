@@ -205,6 +205,13 @@ def posts_for(coin: dict) -> dict:
     account = None
     if link["kind"] in ("profile", "community"):
         account = {"kind": link["kind"], "url": coin.get("twitter"), "handle": link.get("handle")}
+    news = []
+    for n in coin.get("news") or []:  # headlines about the coin's subject around launch (sources/news.py)
+        phase, when = _timing(n.get("ts"), coin, False)
+        news.append({**n, "phase": phase, "when": when})
+    wiki = ({"title": coin.get("wiki_title"), "spike": coin.get("wiki_spike"), "views": coin.get("wiki_views"), "base": coin.get("wiki_base"),
+             "url": coin.get("wiki_url")} if coin.get("wiki_title") else None)
     return {"posts": out, "boosts": sum(1 for p in out if p["boost"]), "mentions": coin.get("x_mentions"),
+            "news": news, "wiki": wiki, "news_query": coin.get("news_query"), "news_checked": bool(coin.get("news_ts")),
             "searched": keyed or bool(coin.get("demo")), "account": account,
             "big_accounts": coin.get("x_big_accounts") or []}

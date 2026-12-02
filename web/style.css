@@ -1018,3 +1018,10 @@ body.desk-on { background: #060607; }
 .lb-style q { display: block; margin-top: 4px; color: #bdbdbd; font: 11px/1.35 Inter, sans-serif; quotes: none; border-left: 2px solid #3a2a3d; padding-left: 6px; white-space: pre-line; }
 .lb-style .w { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 2px; }
 .lb-style .w span { background: #141416; border: 1px solid #2a2a2a; border-radius: 2px; padding: 1px 6px; font: 10px "JetBrains Mono", monospace; color: #cfcfcf; }
+
+/* ---- news behind a coin ---- */
+.xp-news { border: 1px solid #2c2a14; background: #100f08; border-radius: 3px; padding: 8px 10px; margin-bottom: 10px; }
+.xp-nh { font-size: 10px; letter-spacing: .08em; color: #f2e14c; margin-bottom: 4px; } .xp-nh i { color: #8a8a8a; font-style: normal; letter-spacing: 0; margin-left: 6px; }
+.xp-ni { display: block; padding: 5px 0; border-top: 1px solid #1d1c12; text-decoration: none; }
+.xp-ni b { display: block; color: #e8e8e8; font: 500 12px/1.35 Inter, sans-serif; } .xp-ni span { font-size: 10px; color: #8a8a8a; }
+.xp-ni.shock b { color: #ffd36b; } .xp-ni:hover b { text-decoration: underline; }

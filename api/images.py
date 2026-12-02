@@ -31,7 +31,7 @@ SOURCE_DOMAINS = {
     "gecko_discovery": "geckoterminal.com", "chart_shape": "geckoterminal.com", "dexscreener": "dexscreener.com",
     "dex_feeds": "dexscreener.com", "helius_txs": "helius.dev", "helius_holders": "helius.dev", "helius": "helius.dev",
     "helius das": "helius.dev", "kols": "helius.dev", "kol wallets": "helius.dev", "kol_research": "helius.dev",
-    "solana_rpc": "solana.com", "metadata": "ipfs.tech", "twitter": "x.com", "x api": "x.com",
+    "solana_rpc": "solana.com", "metadata": "ipfs.tech", "twitter": "x.com", "x api": "x.com", "news": "news.google.com",
 }
 
 

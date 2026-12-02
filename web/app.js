@@ -280,8 +280,13 @@ function xPostsHtml(d, c, compact) {
   const head = `<div class="xp-sum">${d.boosts ? `<b>${d.boosts}</b> post${d.boosts === 1 ? "" : "s"} likely boosted $${esc(c.symbol)}` : d.posts.length ? "No post clearly pushed it" : "No posts found"}
     ${d.mentions != null ? ` · ${Number(d.mentions).toLocaleString()} mentions in the last 7 days` : ""}${(d.big_accounts || []).length ? ` · big accounts: ${d.big_accounts.map(a => "@" + esc(a)).join(", ")}` : ""}</div>`;
   const acct = d.account ? `<a class="xp-acct" href="${esc(d.account.url)}" target="_blank" rel="noopener noreferrer">𝕏 ${d.account.kind === "community" ? "The coin's X community" : "The coin's X account @" + esc(d.account.handle || "")} ↗</a>` : "";
+  const nw = d.news || [], wk = d.wiki;
+  const newsHtml = nw.length || (wk && wk.spike >= 2) ? `<div class="xp-news"><div class="xp-nh">📰 IN THE NEWS <i>“${esc(d.news_query || "")}” around launch</i></div>
+      ${nw.map(n => `<a class="xp-ni ${n.shock ? "shock" : ""}" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer"><b>${esc(n.title)}</b><span>${esc(n.source || "")} · ${esc(n.when || "")}</span></a>`).join("")}
+      ${wk && wk.spike >= 2 ? `<a class="xp-ni" href="${esc(wk.url)}" target="_blank" rel="noopener noreferrer"><b>Wikipedia: ${esc(wk.title)} · ${wk.spike}x normal views</b><span>${fmtN(wk.views)} views on launch day vs ${fmtN(wk.base)} a normal day</span></a>` : ""}</div>`
+    : d.news_checked ? `<div class="xp-note">No news found for “${esc(d.news_query || "")}” around launch.</div>` : "";
   const note = d.searched ? "" : `<div class="xp-note">Showing the posts the coin links to. Add an <b>X bearer token</b> in ⚙ SETTINGS to also search X for every post about it (CA + $${esc(c.symbol)}).</div>`;
-  return head + acct + (posts.map(card).join("") || "") + note;
+  return newsHtml + head + acct + (posts.map(card).join("") || "") + note;
 }
 
 async function openCoin(mint) {
@@ -1160,7 +1165,7 @@ async function openPop(mint, anchor, back) {
     <button class="pop-item" onclick="POP_ACTIONS.f()"><span class="ic">≡</span>Show full coin file<kbd>F</kbd></button>`;
   placePop(anchor);
   const xurl = "/api/coin/" + encodeURIComponent(c.mint) + "/x";
-  cj(xurl, 120000).then(d => { if (POP_MINT === c.mint && $("#pop-xn")) $("#pop-xn").textContent = d.boosts ? `· ${d.boosts}` : d.posts.length ? `· ${d.posts.length} posts` : "· none found"; }).catch(() => {});
+  cj(xurl, 120000).then(d => { if (POP_MINT === c.mint && $("#pop-xn")) $("#pop-xn").textContent = (d.news || []).length ? `· ${d.news.length} news${d.boosts ? " · " + d.boosts + " boosts" : ""}` : d.boosts ? `· ${d.boosts}` : d.posts.length ? `· ${d.posts.length} posts` : "· none found"; }).catch(() => {});
   POP_ACTIONS.b = async () => {
     const reopen = () => openPop(c.mint, anchor, back);
     showPanel(panelHtml({ img: coinImg(c.image, c.symbol, true, c.mint), title: "𝕏 Posts · $" + esc(c.symbol), sub: "what pushed it, boosts first",
